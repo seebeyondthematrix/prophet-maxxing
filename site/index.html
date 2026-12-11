@@ -2,55 +2,60 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Econ vs. markets</title>
-<meta name="description" content="Tests whether economic data like inflation, jobs and interest rates has lined up with future stock and index returns, with auditable sources, adjustable weights, an honest backtest and a forecast.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F2F2F7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Econ vs. Markets</title>
+<meta name="description" content="Tests whether economic data like inflation, jobs, interest rates and weather has lined up with future stock and index returns, with auditable sources, adjustable weights, an honest backtest and a forecast.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="strip">
+<header class="top">
   <div class="wrap">
-    <p class="kicker">Econ vs. markets</p>
-    <h1 id="headline">Loading the latest data…</h1>
-    <p class="meta" id="meta"></p>
+    <div class="toprow">
+      <span class="appname">Econ vs. Markets</span>
+      <span id="refreshLink"></span>
+    </div>
+    <h1 id="title">Loading…</h1>
+    <p class="subtitle" id="subtitle"></p>
   </div>
 </header>
 
-<section class="controls wrap" aria-label="Choose what to analyze">
-  <div class="seg" role="group" aria-label="Target type">
-    <button data-group="fund" class="on">Indexes and sectors</button>
-    <button data-group="stock">Single stocks</button>
+<div class="toolbar">
+  <div class="wrap toolrow">
+    <div class="search" id="searchBox">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search tickers or names"
+             role="combobox" aria-expanded="false" aria-controls="results" aria-label="Search for a ticker">
+      <div id="results" class="results" role="listbox" hidden></div>
+    </div>
+    <div class="horizon">
+      <span class="hlabel">Look ahead</span>
+      <div class="seg" role="group" aria-label="How far ahead" id="horizons"></div>
+      <span id="hzTip"></span>
+    </div>
   </div>
-  <label>Target <select id="target"></select></label>
-  <div class="seg" role="group" aria-label="Horizon" id="horizons"></div>
-  <span id="hzTip"></span>
-</section>
-
-<section class="kpis wrap" id="kpis" aria-live="polite"></section>
-
-<nav class="tabs wrap" id="tabs" aria-label="Sections">
-  <button data-tab="forecast" class="on">Forecast</button>
-  <button data-tab="weights">Weights</button>
-  <button data-tab="backtest">Backtest</button>
-  <button data-tab="corr">Correlations</button>
-  <button data-tab="now">Now vs. history</button>
-  <button data-tab="sources">Sources</button>
-</nav>
+</div>
 
 <main class="wrap">
-  <section data-panel="forecast" class="panel on"></section>
-  <section data-panel="weights" class="panel"></section>
-  <section data-panel="backtest" class="panel"></section>
-  <section data-panel="corr" class="panel"></section>
-  <section data-panel="now" class="panel"></section>
-  <section data-panel="sources" class="panel"></section>
+  <section data-panel="overview" class="panel on" aria-label="Overview"></section>
+  <section data-panel="weights" class="panel" aria-label="Weights"></section>
+  <section data-panel="backtest" class="panel" aria-label="Backtest"></section>
+  <section data-panel="corr" class="panel" aria-label="Links"></section>
+  <section data-panel="now" class="panel" aria-label="Economy"></section>
+  <section data-panel="sources" class="panel" aria-label="Sources"></section>
+  <p class="foot">Statistical estimates from historical relationships, not investment advice. Economic links to stock returns are usually weak and change over time.</p>
 </main>
 
-<footer class="wrap foot">
-  <p>Statistical estimates from historical relationships, not investment advice. Economic links to stock returns are usually weak and change over time.</p>
-</footer>
+<nav class="tabbar" id="tabs" aria-label="Sections">
+  <button data-tab="overview" class="on"><svg viewBox="0 0 24 24"><path d="M3 18l5-6 4 3 6-8 3 3"/><path d="M3 21h18"/></svg><span>Overview</span></button>
+  <button data-tab="weights"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Weights</span></button>
+  <button data-tab="backtest"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg><span>Backtest</span></button>
+  <button data-tab="corr"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>Links</span></button>
+  <button data-tab="now"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Economy</span></button>
+  <button data-tab="sources"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg><span>Sources</span></button>
+</nav>
 
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script src="engine.js"></script>

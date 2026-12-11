@@ -6,6 +6,7 @@ before the number is public (the "publication lag"). The lag stops the
 backtest from using data before it was actually released.
 """
 from dataclasses import dataclass, field
+from datetime import date
 
 # How a raw series is turned into a model input.
 TRANSFORMS = {
@@ -13,6 +14,7 @@ TRANSFORMS = {
     "yoy": "Percent change vs. the same month a year earlier",
     "mom_diff": "Change vs. the previous month (same units)",
     "diff12": "Change vs. 12 months earlier (same units)",
+    "anomaly": "Difference from the 1901-2000 average for that calendar month (removes the seasons)",
 }
 
 
@@ -27,14 +29,22 @@ class Series:
     plain_english: str
     sign_hint: str = ""  # what people usually expect, for the tooltip
     frequency: str = "Monthly"
+    source: str = "fred"          # "fred" or "noaa"
+    download_url: str = ""        # overrides the FRED CSV link
+    page_url: str = ""            # overrides the FRED series page
+
+    @property
+    def source_name(self) -> str:
+        return {"fred": "FRED", "noaa": "NOAA"}.get(self.source, self.source.upper())
 
     @property
     def fred_url(self) -> str:
-        return f"https://fred.stlouisfed.org/series/{self.fred_id}"
+        """The series' public web page (FRED, or the source's own page)."""
+        return self.page_url or f"https://fred.stlouisfed.org/series/{self.fred_id}"
 
     @property
     def csv_url(self) -> str:
-        return f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={self.fred_id}"
+        return self.download_url or f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={self.fred_id}"
 
     @property
     def label(self) -> str:
@@ -73,6 +83,25 @@ STARTER_SERIES: list[Series] = [
            "Size of the economy after inflation, vs. a year ago.",
            frequency="Quarterly"),
 ]
+
+# Weather: NOAA "Climate at a Glance", contiguous U.S. (lower 48), monthly. Free, no key.
+_NOAA = ("https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/national/time-series/"
+         "110/{param}/1/0/1895-" + str(date.today().year) + "/data.csv")
+_NOAA_PAGE = "https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/national/time-series"
+WEATHER_SERIES: dict[str, Series] = {
+    "tavg": Series("US_TEMP", "U.S. temperature vs. normal", "NOAA National Centers for Environmental Information",
+                   "https://www.ncei.noaa.gov/", "anomaly", 1,
+                   "Average temperature across the lower 48 states, minus the usual for that month (°F). "
+                   "Above zero = warmer than normal.",
+                   "Unusual heat or cold shifts energy use, shopping trips, construction and farming.",
+                   source="noaa", download_url=_NOAA.format(param="tavg"), page_url=_NOAA_PAGE),
+    "pcp": Series("US_RAIN", "U.S. rain and snow vs. normal", "NOAA National Centers for Environmental Information",
+                  "https://www.ncei.noaa.gov/", "anomaly", 1,
+                  "Total rain and melted snow across the lower 48 states, minus the usual for that month (inches). "
+                  "Above zero = wetter than normal.",
+                  "Very wet or very dry months can hit crops, construction and store traffic.",
+                  source="noaa", download_url=_NOAA.format(param="pcp"), page_url=_NOAA_PAGE),
+}
 
 # Used for the backtest's "cash" leg. Not a model input by default.
 CASH_SERIES = Series("TB3MS", "3-month T-bill rate", "Board of Governors of the Federal Reserve",

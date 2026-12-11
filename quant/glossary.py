@@ -36,4 +36,18 @@ HELP = {
     "transform": "How the raw number is converted. Year-over-year (%) removes seasonal patterns and growth trends.",
     "revisions": "FRED gives today's revised numbers, which can differ from what was first reported. This makes "
                  "backtests look slightly better than they would have in real time.",
+    "selection": "Should weak inputs be used at all? 'Only significant ones' gives a weight only to inputs whose link "
+                 "to later returns passed the usual test (p below 0.05). In the backtest the test is redone every "
+                 "month using only past data, so choosing inputs can't peek at the future.",
+    "in_model": "'In model' means this input passed the significance test and gets a weight. 'Left out' means its "
+                "link could easily be luck, so its weight is zero.",
+    "used_pct": "In the backtest the significance test is redone every month. This is the share of months in which "
+                "the input passed and was used.",
+    "growth": "If you had put $1 in at the start, what it would be worth at each point. Log scale: equal steps up "
+              "mean equal percentage gains.",
+    "drawdown_chart": "How far below its last high each strategy was at each point. 0% means at a new high.",
+    "search": "Type a ticker (like AAPL) or a name (like Apple). If it isn't listed, the site owner can add it "
+              "from GitHub in a few minutes.",
+    "weather": "Weather comes from NOAA: monthly temperature and rain+snow across the lower 48 states, compared "
+               "with the usual for that month so the normal seasons don't count as a signal.",
 }

@@ -74,6 +74,25 @@
     return { b0: ym - zm.reduce((s, v, j) => s + v * beta[j], 0), beta };
   }
 
+  // p-value of the slope in y = a + b*z for each column, Newey-West errors.
+  // Mirrors quant/models.py::hac_slope_p. cols: array of columns (each an array over rows).
+  function hacP(cols, y, lags) {
+    const n = y.length, ym = mean(y);
+    return cols.map((z) => {
+      const zm = mean(z); let sxx = 0, sxy = 0;
+      for (let i = 0; i < n; i++) { const d = z[i] - zm; sxx += d * d; sxy += d * (y[i] - ym); }
+      const b = sxy / sxx, psi = new Array(n);
+      for (let i = 0; i < n; i++) { const d = z[i] - zm; psi[i] = d * ((y[i] - ym) - b * d); }
+      let s = 0; for (let i = 0; i < n; i++) s += psi[i] * psi[i];
+      for (let l = 1; l <= lags; l++) {
+        let g = 0; for (let i = l; i < n; i++) g += psi[i] * psi[i - l];
+        s += 2 * (1 - l / (lags + 1)) * g;
+      }
+      const t = b / (Math.sqrt(s) / sxx);
+      return 2 * (1 - normCdf(Math.abs(t)));
+    });
+  }
+
   function perf(r, cash) {
     const n = r.length, rr = r.map((v) => v / 100);
     let g = 1, peak = 1, mdd = 0;
@@ -84,7 +103,8 @@
   }
 
   // Walk-forward backtest; same rules as quant/models.py::walk_forward.
-  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null) {
+  // selectP: if set, each month keeps only inputs whose link passes p < selectP on past data.
+  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null, selectP = null) {
     const y = fwd(px, h), r1 = fwd(px, 1);
     const Z = Xcols.map((c) => expandingZ(c));
     const cash = ffill(cashRate, Infinity).map((v) => (ok(v) ? v / 12 : null));
@@ -93,20 +113,30 @@
     const rows = [];
     for (let i = 0; i < dates.length; i++) {
       const t = dates[i];
-      let fit;
+      if (!ok(r1[t])) continue;
+      let fit, used = Z.map((_, j) => j);
       if (!manual) {
         const known = dates.slice(0, Math.max(i - h + 1, 0)).filter((s) => ok(y[s]));
         if (known.length < minTrain) continue;
-        fit = ridge(known.map((s) => Z.map((c) => c[s])), known.map((s) => y[s]), alpha);
+        const ytr = known.map((s) => y[s]);
+        if (selectP !== null) {
+          const p = hacP(Z.map((c) => known.map((s) => c[s])), ytr, Math.max(h, 1));
+          used = used.filter((j) => p[j] < selectP);
+        }
+        const beta = new Array(Z.length).fill(0);
+        if (used.length) {
+          const f = ridge(known.map((s) => used.map((j) => Z[j][s])), ytr, alpha);
+          used.forEach((j, q) => (beta[j] = f.beta[q]));
+          fit = { b0: f.b0, beta };
+        } else fit = { b0: mean(ytr), beta };
       } else {
         if (i < minTrain) continue;
         fit = { b0: manual.b0, beta: manual.beta };
       }
       const pred = fit.b0 + Z.reduce((s, c, j) => s + c[t] * fit.beta[j], 0);
       const hurdle = ok(cash[t]) ? cash[t] * h : NaN;
-      if (!ok(r1[t])) continue;
       const pos = pred > hurdle ? 1 : 0, c1 = ok(cash[t]) ? cash[t] : 0;
-      rows.push({ t, pred, actual: y[t], pos, asset: r1[t], cash: c1, strat: pos * r1[t] + (1 - pos) * c1 });
+      rows.push({ t, pred, actual: y[t], pos, asset: r1[t], cash: c1, strat: pos * r1[t] + (1 - pos) * c1, used });
     }
     let gS = 1, gB = 1;
     for (const r of rows) { gS *= 1 + r.strat / 100; gB *= 1 + r.asset / 100; r.gS = gS; r.gB = gB; }
@@ -165,6 +195,6 @@
       z: Z.map((c) => c[t]) };
   }
 
-  const api = { fwd, expandingZ, fullZ, ffill, ridge, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  const api = { fwd, expandingZ, fullZ, ffill, ridge, hacP, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

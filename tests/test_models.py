@@ -4,7 +4,10 @@ import pandas as pd
 
 from quant.catalog import Series
 from quant.features import build_feature_frame, forward_returns, transform_series
-from quant.models import correlation_table, fit_weights, lag_correlations, make_forecast, walk_forward
+import statsmodels.api as sm
+
+from quant.models import (correlation_table, fit_weights, hac_slope_p, lag_correlations, make_forecast,
+                          walk_forward)
 
 IDX = pd.date_range("2000-01-31", periods=300, freq="ME")
 
@@ -79,3 +82,37 @@ def test_build_frame():
     specs = {"A": Series("A", "a", "x", "u", "yoy", 1, "e")}
     df = build_feature_frame(raws, specs)
     assert list(df.columns) == ["A"] and df["A"].notna().sum() > 40
+
+
+def test_hac_p_matches_statsmodels():
+    X, px = _synthetic(3)
+    y = forward_returns(px, 3)
+    d = pd.concat([X, y.rename("y")], axis=1).dropna()
+    mine = hac_slope_p(d[["SIG", "NOISE"]].values, d["y"].values, 3)
+    for j, c in enumerate(["SIG", "NOISE"]):
+        ref = sm.OLS(d["y"], sm.add_constant(d[c])).fit(cov_type="HAC", cov_kwds={"maxlags": 3}).pvalues.iloc[1]
+        assert abs(mine[j] - ref) < 1e-9, (c, mine[j], ref)
+
+
+def test_significant_only_mode_keeps_signal_and_drops_noise():
+    X, px = _synthetic()
+    y = forward_returns(px, 1)
+    fit = fit_weights(X, y, 1, use=["SIG"])
+    assert fit.weights["NOISE"] == 0 and fit.weights["SIG"] > 0
+    empty = fit_weights(X, y, 1, use=[])
+    assert (empty.weights == 0).all() and abs(empty.intercept - y.dropna().mean()) < 1e-6
+    bt = walk_forward(X, px, None, horizon=1, min_train=60, select_p=0.05)
+    assert len(bt.table) > 100 and bt.table["inputs_used"].between(0, 2).all()
+    assert bt.table["inputs_used"].mean() >= 1  # the real signal is almost always kept
+
+
+def test_weather_anomaly_removes_seasons():
+    idx = pd.date_range("1990-01-01", "2010-12-01", freq="MS")
+    season = pd.Series(np.tile(np.arange(12) * 5.0, len(idx) // 12), index=idx)
+    raw = season + 1.5  # every month is 1.5 above its usual level
+    out = transform_series(raw, Series("T", "t", "a", "u", "anomaly", 1, "e", source="noaa"))
+    assert np.allclose(out.values, 0.0)  # constant offset vs. the 1901-2000 normal of the same data
+    raw2 = raw.copy()
+    raw2[raw2.index.year > 2000] += 2.0
+    out2 = transform_series(raw2, Series("T", "t", "a", "u", "anomaly", 1, "e", source="noaa"))
+    assert np.allclose(out2[out2.index.year >= 2002].values, 2.0)

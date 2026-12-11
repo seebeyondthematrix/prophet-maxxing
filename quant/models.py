@@ -5,6 +5,9 @@ Notes on honesty:
   look better than they are. We use Newey-West (HAC) standard errors.
 - The backtest only fits on data whose outcome was already known at the time,
   and inputs are standardized with expanding (past-only) means.
+- "Significant only" mode drops inputs whose link to returns fails a p < 0.05
+  test. In the backtest that test is re-run every month on past data only, so
+  choosing inputs never peeks at the future.
 """
 from __future__ import annotations
 
@@ -50,6 +53,27 @@ def rolling_correlation(x: pd.Series, y: pd.Series, window: int = 60) -> pd.Seri
     return d.iloc[:, 0].rolling(window).corr(d.iloc[:, 1])
 
 
+def hac_slope_p(Z: np.ndarray, y: np.ndarray, lags: int) -> np.ndarray:
+    """p-value of the slope in y = a + b*z, run separately for each column of Z.
+
+    Newey-West (Bartlett kernel) standard errors, normal approximation; the same
+    numbers statsmodels gives for OLS(...).fit(cov_type="HAC", maxlags=lags).
+    Mirrored in site/engine.js.
+    """
+    Z = np.asarray(Z, float)
+    y = np.asarray(y, float)
+    zc = Z - Z.mean(axis=0)
+    sxx = (zc ** 2).sum(axis=0)
+    b = (zc * (y - y.mean())[:, None]).sum(axis=0) / sxx
+    u = (y - y.mean())[:, None] - b * zc
+    psi = zc * u
+    s = (psi ** 2).sum(axis=0)
+    for lag in range(1, lags + 1):
+        s = s + 2 * (1 - lag / (lags + 1)) * (psi[lag:] * psi[:-lag]).sum(axis=0)
+    t = b / (np.sqrt(s) / sxx)
+    return 2 * norm.sf(np.abs(t))
+
+
 # ---------- weights ----------
 
 @dataclass
@@ -71,18 +95,25 @@ def _ridge(Z: np.ndarray, y: np.ndarray, alpha: float) -> tuple[float, np.ndarra
     return float(ym - zm @ beta), beta
 
 
-def fit_weights(X: pd.DataFrame, y: pd.Series, horizon: int, alpha: float = 0.1) -> Fit:
+def fit_weights(X: pd.DataFrame, y: pd.Series, horizon: int, alpha: float = 0.1,
+                use: list[str] | None = None) -> Fit:
+    """Ridge fit on standardized inputs. With `use`, only those inputs get a weight (others are 0)."""
     Z = full_zscore(X)
     d = pd.concat([Z, y.rename("_y")], axis=1).dropna()
     Zm, yv = d[X.columns].values, d["_y"].values
-    b0, beta = _ridge(Zm, yv, alpha)
+    cols = [i for i, c in enumerate(X.columns) if use is None or c in use]
+    beta = np.zeros(len(X.columns))
+    if cols:
+        b0, beta[cols] = _ridge(Zm[:, cols], yv, alpha)
+    else:  # nothing passed the test: fall back to the average return
+        b0 = float(yv.mean())
     pred = b0 + Zm @ beta
     ss_res = float(((yv - pred) ** 2).sum())
     ss_tot = float(((yv - yv.mean()) ** 2).sum())
     ols = sm.OLS(yv, sm.add_constant(Zm)).fit(cov_type="HAC", cov_kwds={"maxlags": max(horizon, 1)})
     return Fit(b0, pd.Series(beta, index=X.columns), pd.Series(ols.tvalues[1:], index=X.columns),
                1 - ss_res / ss_tot if ss_tot else float("nan"), len(d),
-               float(np.sqrt(ss_res / max(len(d) - len(beta) - 1, 1))))
+               float(np.sqrt(ss_res / max(len(d) - len(cols) - 1, 1))))
 
 
 # ---------- backtest ----------
@@ -96,38 +127,55 @@ class Backtest:
 
 def walk_forward(X: pd.DataFrame, px_m: pd.Series, cash_rate_m: pd.Series | None, horizon: int,
                  alpha: float = 0.1, min_train: int = 60,
-                 manual: tuple[float, pd.Series] | None = None) -> Backtest:
+                 manual: tuple[float, pd.Series] | None = None,
+                 select_p: float | None = None) -> Backtest:
     """Each month, fit only on history whose outcome is already known, then decide.
 
     Position: fully invested when the predicted return beats cash over the
-    horizon, otherwise in T-bills. P&L is booked monthly.
+    horizon, otherwise in T-bills. P&L is booked monthly. With `select_p`, each
+    month keeps only the inputs whose link passed p < select_p on that month's
+    training data. Mirrored in site/engine.js (tests/check_engine.js checks it).
     """
     y = forward_returns(px_m, horizon)
     r1 = forward_returns(px_m, 1)
     Zx = expanding_zscore(X)
     cash = (cash_rate_m.reindex(px_m.index).ffill() / 12) if cash_rate_m is not None else pd.Series(0.0, index=px_m.index)
     dates = Zx.dropna().index.intersection(px_m.index)
+    Zv = Zx.loc[dates, X.columns].values
+    yv = y.reindex(dates).values
+    r1v = r1.reindex(dates).values
+    cv = cash.reindex(dates).values
+    k = Zv.shape[1]
     rows = []
     for i, t in enumerate(dates):
-        known = dates[: max(i - horizon + 1, 0)]  # outcome of month s known at t if s+h <= t
+        if np.isnan(r1v[i]):
+            continue
+        used = list(range(k))
         if manual is None:
-            train = pd.concat([Zx.loc[known], y.loc[known].rename("_y")], axis=1).dropna()
-            if len(train) < min_train:
+            known = np.arange(max(i - horizon + 1, 0))  # outcome of month s known at t if s+h <= t
+            known = known[~np.isnan(yv[known])]
+            if len(known) < min_train:
                 continue
-            b0, beta = _ridge(train[X.columns].values, train["_y"].values, alpha)
+            Ztr, ytr = Zv[known], yv[known]
+            if select_p is not None:
+                used = [int(j) for j in np.flatnonzero(hac_slope_p(Ztr, ytr, max(horizon, 1)) < select_p)]
+            beta = np.zeros(k)
+            if used:
+                b0, beta[used] = _ridge(Ztr[:, used], ytr, alpha)
+            else:
+                b0 = float(ytr.mean())
         else:
             if i < min_train:
                 continue
             b0, beta = manual[0], manual[1].reindex(X.columns).fillna(0).values
-        pred = b0 + float(Zx.loc[t].values @ beta)
-        hurdle = float(cash.get(t, 0.0)) * horizon
+        pred = b0 + float(Zv[i] @ beta)
+        hurdle = float(cv[i]) * horizon
         pos = 1.0 if pred > hurdle else 0.0
-        rows.append({"date": t, "predicted_%": pred, "actual_%": y.get(t, np.nan),
-                     "position": pos, "asset_1m_%": r1.get(t, np.nan), "cash_1m_%": float(cash.get(t, 0.0))})
+        rows.append({"date": t, "predicted_%": pred, "actual_%": yv[i], "position": pos,
+                     "asset_1m_%": r1v[i], "cash_1m_%": float(cv[i]), "inputs_used": len(used)})
     tab = pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame()
     if tab.empty:
         return Backtest(tab, pd.DataFrame(), float("nan"))
-    tab = tab.dropna(subset=["asset_1m_%"])
     tab["strategy_1m_%"] = tab["position"] * tab["asset_1m_%"] + (1 - tab["position"]) * tab["cash_1m_%"]
     tab["strategy_growth"] = (1 + tab["strategy_1m_%"] / 100).cumprod()
     tab["buy_hold_growth"] = (1 + tab["asset_1m_%"] / 100).cumprod()

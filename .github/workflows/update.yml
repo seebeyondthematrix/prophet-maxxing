@@ -2,13 +2,18 @@ name: Update data and site
 
 on:
   workflow_dispatch:
+    inputs:
+      add_tickers:
+        description: "Tickers to add (optional, comma-separated, e.g. PLTR, SHOP)"
+        required: false
+        default: ""
   schedule:
     - cron: "0 13 * * 1-5"   # weekdays 13:00 UTC
   push:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write    # only used to save newly added tickers to config.json
   pages: write
   id-token: write
 
@@ -19,21 +24,34 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install dependencies
         run: pip install -r requirements.txt pytest
+
+      - name: Add requested tickers
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.add_tickers != '' }}
+        env:
+          ADD_TICKERS: ${{ inputs.add_tickers }}
+        run: |
+          python scripts/add_tickers.py "$ADD_TICKERS"
+          if ! git diff --quiet -- config.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add tickers from the Run workflow form" -- config.json
+            git push
+          fi
 
       - name: Unit tests
         run: python -m pytest -q tests
@@ -46,7 +64,7 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: site
 

@@ -43,6 +43,12 @@ def transform_series(raw: pd.Series, spec: Series) -> pd.Series:
         out = s.diff(1)
     elif spec.transform == "diff12":
         out = s.diff(per_year)
+    elif spec.transform == "anomaly":
+        # Remove the seasons: subtract the 1901-2000 average for each calendar month.
+        # The baseline ends in 2000, so it never uses information from the analysis period.
+        base = s[(s.index.year >= 1901) & (s.index.year <= 2000)]
+        normal = base.groupby(base.index.month).mean()
+        out = s - normal.reindex(s.index.month).values
     else:
         out = s
 

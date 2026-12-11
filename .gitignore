@@ -5,3 +5,4 @@ data/cache/
 .streamlit/secrets.toml
 site/data.json
 site/raw/
+site/t/

@@ -3,7 +3,9 @@
 Usage:  python build.py            (re-downloads everything)
         python build.py --cached   (reuse files in data/cache, for quick local edits)
 
-Output: site/data.json plus site/raw/*.csv (the files exactly as downloaded).
+Output: site/data.json (shared data + the list of targets), site/t/<SYMBOL>.json
+(one file per target, loaded when you pick it) and site/raw/*.csv (the files
+exactly as downloaded).
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from quant import data
-from quant.catalog import CASH_SERIES, STARTER_SERIES, TRANSFORMS, custom_series
+from quant.catalog import CASH_SERIES, STARTER_SERIES, TRANSFORMS, WEATHER_SERIES, custom_series
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
 from quant.models import correlation_table, fit_weights, walk_forward
@@ -48,8 +50,23 @@ def _aligned(s: pd.Series | None, months: pd.DatetimeIndex) -> list:
     return [None if pd.isna(v) else float(v) for v in s.reindex(months).values]
 
 
+GROUPS = {"index": "Indexes", "sector": "Sectors", "industry": "Industries", "intl": "International",
+          "bond": "Bonds", "commodity": "Commodities", "fund": "Other funds", "stock": "Stocks"}
+
+
+def _fit_json(fit) -> dict:
+    return {"intercept": fit.intercept, "weights": fit.weights.to_dict(), "t_stats": fit.t_stats.to_dict(),
+            "r_squared": fit.r_squared, "months": fit.months, "resid_sd": fit.resid_sd}
+
+
+def _check_json(bt) -> dict:
+    return {"strategy_cagr": float(bt.stats.loc["Annual return", "Strategy"]) if len(bt.stats) else None,
+            "oos_error_sd": bt.oos_error_sd, "months": int(len(bt.table))}
+
+
 def main(refresh: bool = True) -> dict:
     cfg = json.loads((ROOT / "config.json").read_text())
+    select_p = float(cfg.get("select_p", 0.05))
     specs = {s.fred_id: s for s in STARTER_SERIES}
     for e in cfg.get("extra_fred_series", []):
         s = custom_series(e["id"], e.get("transform", "yoy"), int(e.get("pub_lag_months", 1)), e.get("name", ""))
@@ -57,12 +74,15 @@ def main(refresh: bool = True) -> dict:
             s = replace(s, agency=e["agency"], agency_url=e.get("agency_url", s.agency_url),
                         plain_english=e.get("plain", s.plain_english))
         specs[s.fred_id] = s
+    for w in cfg.get("weather_inputs", []):
+        s = WEATHER_SERIES[w]
+        specs[s.fred_id] = s
 
     errors: list[str] = []
     raws = {}
     for k, s in specs.items():
         try:
-            raws[k] = data.fetch_fred(s, refresh=refresh)
+            raws[k] = data.fetch_series(s, refresh=refresh)
             print("ok", k, flush=True)
         except Exception as e:  # keep going; report on the page
             errors.append(f"{k}: {e}")
@@ -76,6 +96,10 @@ def main(refresh: bool = True) -> dict:
     months = X.index
     cash_m = transform_series(cash_raw, CASH_SERIES)
 
+    symbols = list(cfg["targets"])
+    fresh = data.prefetch_prices(symbols) if refresh else set()
+    print(f"batch-downloaded {len(fresh)}/{len(symbols)} tickers", flush=True)
+
     log = data.pull_log().set_index("key")
 
     def pulled(key):
@@ -87,66 +111,77 @@ def main(refresh: bool = True) -> dict:
         raw = raws.get(k, cash_raw if k == CASH_SERIES.fred_id else None)
         series_meta.append({
             "id": k, "name": s.name, "agency": s.agency, "agency_url": s.agency_url,
-            "fred_url": s.fred_url, "csv_url": s.csv_url, "frequency": s.frequency,
+            "source": s.source_name, "page_url": s.fred_url, "csv_url": s.csv_url, "frequency": s.frequency,
             "transform": s.transform, "transform_text": TRANSFORMS[s.transform],
-            "pub_lag_months": s.pub_lag_months, "plain": s.plain_english,
+            "pub_lag_months": s.pub_lag_months, "plain": s.plain_english, "hint": s.sign_hint,
             "raw_file": f"raw/{k}.csv", "latest_raw_value": float(raw.iloc[-1]),
             "latest_raw_date": raw.index[-1].strftime("%Y-%m-%d"),
             "is_input": k != CASH_SERIES.fred_id, **pulled(k)})
 
-    targets, stats = [], {}
+    tdir = SITE / "t"
+    shutil.rmtree(tdir, ignore_errors=True)
+    tdir.mkdir(parents=True)
+    targets = []
     for sym, (group, label) in cfg["targets"].items():
         try:
-            px_raw = data.fetch_prices(sym, refresh=refresh)
+            px_raw = data.fetch_prices(sym, refresh=refresh and sym not in fresh)
             px_m = data.monthly_prices(px_raw)
-            print("ok", sym, flush=True)
+            px_m = px_m[px_m.index >= start]
+            if len(px_m) < 24:
+                raise ValueError("less than 2 years of monthly prices")
         except Exception as e:
             errors.append(f"{sym}: {e}")
             print("FAILED", sym, e, flush=True)
             continue
-        px_m = px_m[px_m.index >= start]
-        targets.append({"symbol": sym, "group": group, "label": label,
-                        "source_url": f"https://finance.yahoo.com/quote/{sym}/history",
-                        "raw_file": f"raw/PX_{sym}.csv", "prices": _aligned(px_m, months),
-                        "latest_raw_value": float(px_raw.iloc[-1]),
-                        **pulled(f"PX_{sym}")})
-        stats[sym] = {}
+        stats = {}
         for h in cfg["horizons"]:
             y = forward_returns(px_m, h)
             ct = correlation_table(X, y, h)
-            fit = fit_weights(X, y, h, cfg["ridge_alpha"])
-            bt = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"])
-            stats[sym][str(h)] = {
-                "corr": ct.drop(columns=["from", "to"]).to_dict(orient="records"),
-                "fit": {"intercept": fit.intercept, "weights": fit.weights.to_dict(),
-                        "t_stats": fit.t_stats.to_dict(), "r_squared": fit.r_squared,
-                        "months": fit.months, "resid_sd": fit.resid_sd},
-                # Python's own backtest result; the page recomputes it live and checks it matches.
-                "check": {"strategy_cagr": float(bt.stats.loc["Annual return", "Strategy"]) if len(bt.stats) else None,
-                          "oos_error_sd": bt.oos_error_sd, "months": int(len(bt.table))},
+            keep = [r["series"] for _, r in ct.iterrows() if r["p_value"] < select_p] if len(ct) else []
+            keep = [c for c in X.columns if c in keep]
+            bt_all = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"])
+            bt_sel = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p)
+            stats[str(h)] = {
+                "corr": ct.drop(columns=["from", "to"]).to_dict(orient="records") if len(ct) else [],
+                "selected": keep,
+                "fit": _fit_json(fit_weights(X, y, h, cfg["ridge_alpha"])),
+                "fit_sel": _fit_json(fit_weights(X, y, h, cfg["ridge_alpha"], use=keep)),
+                # Python's own backtest results; the page recomputes them live and tests check they match.
+                "check": _check_json(bt_all), "check_sel": _check_json(bt_sel),
             }
+        backtest_months = stats[str(cfg["horizons"][0])]["check"]["months"]
+        meta = {"symbol": sym, "group": group, "group_name": GROUPS.get(group, group.title()), "label": label,
+                "first_month": px_m.index[0].strftime("%Y-%m"), "backtest_months": backtest_months,
+                "source_url": f"https://finance.yahoo.com/quote/{sym}/history",
+                "raw_file": f"raw/PX_{sym}.csv", "latest_raw_value": float(px_raw.iloc[-1]),
+                **pulled(f"PX_{sym}")}
+        targets.append(meta)
+        (tdir / f"{sym}.json").write_text(json.dumps(_clean(
+            {**meta, "prices": _aligned(px_m, months), "stats": stats}), separators=(",", ":")))
+        print("ok", sym, flush=True)
 
-    SITE.mkdir(exist_ok=True)
     raw_dir = SITE / "raw"
     shutil.rmtree(raw_dir, ignore_errors=True)
     raw_dir.mkdir()
+    wanted = {f"{k}.csv" for k in list(specs) + [CASH_SERIES.fred_id]} | {f"PX_{t['symbol']}.csv" for t in targets}
     for f in data.CACHE_DIR.glob("*.csv"):
-        shutil.copy(f, raw_dir / f.name)
+        if f.name in wanted:
+            shutil.copy(f, raw_dir / f.name)
 
     out = {
         "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "analysis_start": start.strftime("%Y-%m"),
-        "ridge_alpha": cfg["ridge_alpha"], "horizons": cfg["horizons"],
+        "ridge_alpha": cfg["ridge_alpha"], "select_p": select_p, "horizons": cfg["horizons"],
         "months": [m.strftime("%Y-%m") for m in months],
         "inputs": list(X.columns),
         "X": {c: _aligned(X[c], months) for c in X.columns},
         "cash_rate": _aligned(cash_m.reindex(months).ffill(), months),
-        "series": series_meta, "targets": targets, "stats": stats,
+        "series": series_meta, "targets": targets, "groups": GROUPS,
         "glossary": HELP, "errors": errors,
     }
     (SITE / "data.json").write_text(json.dumps(_clean(out), separators=(",", ":")))
-    print(f"wrote site/data.json ({(SITE / 'data.json').stat().st_size // 1024} KB), "
-          f"{len(targets)} targets, {len(X.columns)} inputs, {len(errors)} errors")
+    print(f"wrote site/data.json ({(SITE / 'data.json').stat().st_size // 1024} KB) and {len(targets)} target files, "
+          f"{len(X.columns)} inputs, {len(errors)} errors")
     return out
 
 

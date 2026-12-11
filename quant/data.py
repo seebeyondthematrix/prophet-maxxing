@@ -2,6 +2,7 @@
 
 Economic data: FRED's public CSV endpoint (no API key needed). If the env var
 FRED_API_KEY is set, the official FRED API is used instead.
+Weather: NOAA "Climate at a Glance" national CSVs (no key needed).
 Prices: Yahoo Finance via yfinance (free, unofficial; fine for month-end closes).
 """
 from __future__ import annotations
@@ -118,9 +119,75 @@ def fetch_fred(series: Series, refresh: bool = False) -> pd.Series:
     return s
 
 
+def fetch_noaa(series: Series, refresh: bool = False) -> pd.Series:
+    """Monthly NOAA climate series, exactly as published (raw values, not anomalies)."""
+    key = series.fred_id
+    if not refresh and (cached := _read_cache(key)) is not None:
+        return cached
+    url = series.csv_url
+    r = _get(url)
+    lines = [ln for ln in r.text.splitlines() if ln.strip() and not ln.startswith("#")]
+    df = pd.read_csv(io.StringIO("\n".join(lines)))
+    idx = pd.to_datetime(df["Date"].astype(str), format="%Y%m")
+    s = pd.Series(pd.to_numeric(df["Value"], errors="coerce").values, index=idx, name=key)
+    s = s[s > -99].dropna()  # NOAA marks missing months with -99.99
+    if s.empty:
+        raise ValueError(f"NOAA returned no data for {key}")
+    _write_cache(key, s, url)
+    return s
+
+
+def fetch_series(series: Series, refresh: bool = False) -> pd.Series:
+    return fetch_noaa(series, refresh) if series.source == "noaa" else fetch_fred(series, refresh)
+
+
+def _price_key(ticker: str) -> str:
+    return f"PX_{ticker.upper()}"
+
+
+def _store_prices(ticker: str, close: pd.Series) -> pd.Series:
+    close = close.copy()
+    close.index = pd.to_datetime(close.index).tz_localize(None)
+    s = close.dropna().round(4).rename(_price_key(ticker))
+    if s.empty:
+        raise ValueError(f"Yahoo Finance returned no prices for {ticker}")
+    _write_cache(_price_key(ticker), s, f"https://finance.yahoo.com/quote/{ticker.upper()}/history")
+    return s
+
+
+def prefetch_prices(tickers: list[str], chunk: int = 40) -> set[str]:
+    """Download many tickers in a few batched requests (kinder to Yahoo than one call each).
+
+    Returns the tickers that were saved; callers fetch any others one by one.
+    """
+    import yfinance as yf
+
+    done: set[str] = set()
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        try:
+            df = yf.download(part, period="max", interval="1d", auto_adjust=True, progress=False,
+                             group_by="ticker", threads=True)
+        except Exception as e:  # fall back to single downloads
+            print("batch download failed:", e, flush=True)
+            continue
+        if df is None or df.empty:
+            continue
+        for t in part:
+            try:
+                close = df[t]["Close"] if isinstance(df.columns, pd.MultiIndex) else df["Close"]
+                if isinstance(close, pd.DataFrame):
+                    close = close.iloc[:, 0]
+                _store_prices(t, close)
+                done.add(t)
+            except Exception:
+                pass
+    return done
+
+
 def fetch_prices(ticker: str, refresh: bool = False) -> pd.Series:
     """Month-end adjusted close (dividends and splits included)."""
-    key = f"PX_{ticker.upper()}"
+    key = _price_key(ticker)
     if not refresh and (cached := _read_cache(key)) is not None:
         return cached
     import yfinance as yf
@@ -131,10 +198,7 @@ def fetch_prices(ticker: str, refresh: bool = False) -> pd.Series:
     close = df["Close"]
     if isinstance(close, pd.DataFrame):
         close = close.iloc[:, 0]
-    close.index = pd.to_datetime(close.index).tz_localize(None)
-    s = close.dropna().rename(key)
-    _write_cache(key, s, f"https://finance.yahoo.com/quote/{ticker.upper()}/history")
-    return s
+    return _store_prices(ticker, close)
 
 
 def to_month_end(s: pd.Series, how: str = "mean") -> pd.Series:
