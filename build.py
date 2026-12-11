@@ -21,9 +21,11 @@ import numpy as np
 import pandas as pd
 
 from quant import data
-from quant.catalog import CASH_SERIES, STARTER_SERIES, TRANSFORMS, WEATHER_SERIES, custom_series
+from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTER_SERIES, TRANSFORMS,
+                           WEATHER_SERIES, custom_series)
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
+from quant.lab import compare as lab_compare, link as lab_link, price_features
 from quant.models import correlation_table, critical_t, fit_weights, walk_forward
 
 ROOT = Path(__file__).resolve().parent
@@ -83,6 +85,13 @@ def main(refresh: bool = True) -> dict:
     for w in cfg.get("weather_inputs", []):
         s = WEATHER_SERIES[w]
         specs[s.fred_id] = s
+    promoted = set(cfg.get("promoted", []))
+    lab_specs = {}
+    for cat, s in LAB_CANDIDATES:
+        if s.fred_id in promoted:
+            specs[s.fred_id] = s          # promoted: a normal model input from now on
+        else:
+            lab_specs[s.fred_id] = (cat, s)
 
     errors: list[str] = []
     raws = {}
@@ -95,12 +104,22 @@ def main(refresh: bool = True) -> dict:
             print("FAILED", k, e, flush=True)
     cash_raw = data.fetch_fred(CASH_SERIES, refresh=refresh)
     specs = {k: specs[k] for k in raws}
+    lab_raws = {}
+    for k, (cat, s) in lab_specs.items():
+        try:
+            lab_raws[k] = data.fetch_series(s, refresh=refresh)
+            print("ok lab", k, flush=True)
+        except Exception as e:
+            errors.append(f"Lab {k}: {e}")
+            print("FAILED lab", k, e, flush=True)
 
     start = pd.Timestamp(f"{int(cfg['analysis_start_year'])}-01-01")
     X = build_feature_frame(raws, specs)
     X = _round6(X[X.index >= start])
     months = X.index
     cash_m = _round6(transform_series(cash_raw, CASH_SERIES))
+    lab_X = {k: _round6(transform_series(r, lab_specs[k][1]).reindex(months)) for k, r in lab_raws.items()}
+    lab_X = {k: v for k, v in lab_X.items() if v.notna().sum() >= 60}
 
     symbols = list(cfg["targets"])
     fresh = data.prefetch_prices(symbols) if refresh else set()
@@ -140,6 +159,8 @@ def main(refresh: bool = True) -> dict:
             print("FAILED", sym, e, flush=True)
             continue
         stats = {}
+        pfeat = {k: _round6(v) for k, v in price_features(px_m.reindex(months)).items()}
+        cands = {**lab_X, **pfeat}
         for h in cfg["horizons"]:
             y = forward_returns(px_m, h)
             ct = correlation_table(X, y, h)
@@ -154,7 +175,18 @@ def main(refresh: bool = True) -> dict:
                 "fit_sel": _fit_json(fit_weights(X, y, h, cfg["ridge_alpha"], use=keep)),
                 # Python's own backtest results; the page recomputes them live and tests check they match.
                 "check": _check_json(bt_all), "check_sel": _check_json(bt_sel),
+                "lab": {},
             }
+            # Variable Lab: add each candidate on its own and compare on the same months.
+            for cid, col in cands.items():
+                bt_c = walk_forward(X.assign(**{cid: col}), px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p)
+                cmp = lab_compare(bt_sel, bt_c, h)
+                r, pv = lab_link(col, y, h)
+                if cmp is None:
+                    continue
+                a, b = cmp
+                stats[str(h)]["lab"][cid] = {"w0": a["width"], "w1": b["width"], "c0": a["cagr"], "c1": b["cagr"],
+                                             "h0": a["hit"], "h1": b["hit"], "m": a["months"], "r": r, "p": pv}
         backtest_months = stats[str(cfg["horizons"][0])]["check"]["months"]
         meta = {"symbol": sym, "group": group, "group_name": GROUPS.get(group, group.title()), "label": label,
                 "first_month": px_m.index[0].strftime("%Y-%m"), "backtest_months": backtest_months,
@@ -169,7 +201,7 @@ def main(refresh: bool = True) -> dict:
     raw_dir = SITE / "raw"
     shutil.rmtree(raw_dir, ignore_errors=True)
     raw_dir.mkdir()
-    wanted = {f"{k}.csv" for k in list(specs) + [CASH_SERIES.fred_id]} | {f"PX_{t['symbol']}.csv" for t in targets}
+    wanted = {f"{k}.csv" for k in list(specs) + list(lab_raws) + [CASH_SERIES.fred_id]} | {f"PX_{t['symbol']}.csv" for t in targets}
     for f in data.CACHE_DIR.glob("*.csv"):
         if f.name in wanted:
             shutil.copy(f, raw_dir / f.name)
@@ -186,6 +218,22 @@ def main(refresh: bool = True) -> dict:
         "glossary": HELP, "errors": errors,
     }
     (SITE / "data.json").write_text(json.dumps(_clean(out), separators=(",", ":")))
+
+    # Variable Lab data, loaded by the page only when needed.
+    lab_meta = []
+    for k in lab_X:
+        cat, s = lab_specs[k]
+        lab_meta.append({"id": k, "name": s.name, "category": cat, "plain": s.plain_english, "agency": s.agency,
+                         "agency_url": s.agency_url, "source": s.source_name, "page_url": s.fred_url, "csv_url": s.csv_url,
+                         "frequency": s.frequency, "transform_text": TRANSFORMS[s.transform],
+                         "pub_lag_months": s.pub_lag_months, "raw_file": f"raw/{k}.csv",
+                         "latest_raw_date": lab_raws[k].index[-1].strftime("%Y-%m-%d"), **pulled(k)})
+    for k, (cat, name, plain) in PRICE_CANDIDATES.items():
+        lab_meta.append({"id": k, "name": name, "category": cat, "plain": plain, "agency": "Computed from the ticker's own prices",
+                         "source": "Yahoo Finance", "frequency": "Monthly", "transform_text": "Computed from month-end prices",
+                         "pub_lag_months": 0, "per_ticker": True})
+    lab = {"months": out["months"], "candidates": lab_meta, "X": {k: _aligned(v, months) for k, v in lab_X.items()}}
+    (SITE / "lab.json").write_text(json.dumps(_clean(lab), separators=(",", ":")))
     print(f"wrote site/data.json ({(SITE / 'data.json').stat().st_size // 1024} KB) and {len(targets)} target files, "
           f"{len(X.columns)} inputs, {len(errors)} errors")
     return out

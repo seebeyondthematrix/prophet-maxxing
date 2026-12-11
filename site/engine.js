@@ -195,6 +195,96 @@
       z: Z.map((c) => c[t]) };
   }
 
-  const api = { fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  // ---------- Variable Lab helpers (mirrored in quant/lab.py) ----------
+
+  // The ticker's own 12-month return, in %.
+  function momentum(px) {
+    return px.map((p, i) => (i >= 12 && ok(p) && ok(px[i - 12]) ? (p / px[i - 12] - 1) * 100 : null));
+  }
+  // Annualized volatility of the last 12 monthly returns, in %.
+  function realVol(px) {
+    const r = px.map((p, i) => (i >= 1 && ok(p) && ok(px[i - 1]) ? p / px[i - 1] - 1 : null));
+    return r.map((_, i) => {
+      if (i < 11) return null;
+      const w = r.slice(i - 11, i + 1);
+      return w.every(ok) ? sd(w) * Math.sqrt(12) * 100 : null;
+    });
+  }
+
+  // Full-history fit, like quant/models.py::fit_weights, used when Lab variables are switched on.
+  // selectT: keep only inputs with |t| > selectT (null = keep all).
+  function fitFull(Xcols, y, h, alpha, selectT = null) {
+    const Z = Xcols.map(fullZ), rows = [];
+    for (let t = 0; t < y.length; t++) if (ok(y[t]) && Z.every((c) => ok(c[t]))) rows.push(t);
+    const k = Z.length, ytr = rows.map((t) => y[t]);
+    let used = Z.map((_, j) => j);
+    if (selectT !== null && rows.length > 3) {
+      const tt = hacT(Z.map((c) => rows.map((t) => c[t])), ytr, Math.max(h, 1));
+      used = used.filter((j) => Math.abs(tt[j]) > selectT);
+    }
+    const beta = new Array(k).fill(0); let b0 = mean(ytr);
+    if (used.length && rows.length > used.length + 2) {
+      const f = ridge(rows.map((t) => used.map((j) => Z[j][t])), ytr, alpha);
+      used.forEach((j, q) => (beta[j] = f.beta[q])); b0 = f.b0;
+    }
+    let ssr = 0, sst = 0;
+    for (const t of rows) { const p = b0 + Z.reduce((s, c, j) => s + c[t] * beta[j], 0), yy = y[t]; ssr += (yy - p) ** 2; sst += (yy - mean(ytr)) ** 2; }
+    return { intercept: b0, weights: beta, used, months: rows.length, r_squared: sst ? 1 - ssr / sst : NaN,
+      resid_sd: Math.sqrt(ssr / Math.max(rows.length - used.length - 1, 1)) };
+  }
+
+  // Compare two backtests on the months they share, so a variable with a shorter history
+  // is judged on the same period. width = 80% range width implied by the forecast misses.
+  const Z80 = 1.2815515655446004;
+  function scoreOn(bt, keep, h) {
+    const rows = bt.rows.filter((r) => keep.has(r.t)), withA = rows.filter((r) => ok(r.actual));
+    const errs = withA.map((r) => r.actual - r.pred);
+    const hits = withA.filter((r) => Math.sign(r.pred - r.cash * h) === Math.sign(r.actual - r.cash * h)).length;
+    return { width: 2 * Z80 * sd(errs), hit: withA.length ? hits / withA.length : NaN,
+      cagr: perf(rows.map((r) => r.strat), rows.map((r) => r.cash)).cagr, months: rows.length };
+  }
+  function compare(btA, btB, h) {
+    const inB = new Set(btB.rows.map((r) => r.t)), keep = new Set(btA.rows.map((r) => r.t).filter((t) => inB.has(t)));
+    return { a: scoreOn(btA, keep, h), b: scoreOn(btB, keep, h) };
+  }
+
+  // Stress-aware 80% range. Forecast misses are measured relative to the ticker's recent
+  // bumpiness (realVol); the typical ratio is learned from past misses only, then scaled by
+  // today's bumpiness. Calm market -> narrower range, stormy market -> wider.
+  // Also scores the plain fixed-width range the same honest way, so the two can be compared.
+  function stressRange(bt, px, h, minKnown = 24) {
+    const rv = realVol(px), rows = bt.rows.filter((r) => ok(r.actual));
+    let n = 0, sumRatio2 = 0, nAll = 0, sumErr = 0, sumErr2 = 0, q = 0;
+    let inS = 0, inF = 0, wS = 0, wF = 0, scored = 0;
+    const band = []; // per month: { t, pred, actual, sdS, sdF } for charting
+    for (const r of rows) {
+      // add every past row whose h-month outcome was known by month r.t
+      while (q < rows.length && rows[q].t + h <= r.t) {
+        const e = rows[q].actual - rows[q].pred, v = rv[rows[q].t];
+        nAll++; sumErr += e; sumErr2 += e * e;
+        if (ok(v) && v > 0) { n++; sumRatio2 += (e / v) ** 2; }
+        q++;
+      }
+      const v = rv[r.t];
+      if (n < minKnown || nAll < minKnown || !ok(v)) continue;
+      const sdS = Math.sqrt(sumRatio2 / n) * v;
+      const m = sumErr / nAll, sdF = Math.sqrt(Math.max(sumErr2 / nAll - m * m, 0) * nAll / (nAll - 1));
+      const e = r.actual - r.pred;
+      if (Math.abs(e) <= Z80 * sdS) inS++;
+      if (Math.abs(e) <= Z80 * sdF) inF++;
+      wS += 2 * Z80 * sdS; wF += 2 * Z80 * sdF; scored++;
+      band.push({ t: r.t, pred: r.pred, actual: r.actual, sdS, sdF });
+    }
+    // today's values use every known miss
+    let nn = 0, rr = 0;
+    for (const r of rows) { const v = rv[r.t]; if (ok(v) && v > 0) { nn++; rr += ((r.actual - r.pred) / v) ** 2; } }
+    let t = rv.length - 1; while (t >= 0 && !ok(rv[t])) t--;
+    const sdNow = nn >= minKnown && t >= 0 ? Math.sqrt(rr / nn) * rv[t] : NaN;
+    return { sdNow, volNow: t >= 0 ? rv[t] : NaN, scored, band, Z80,
+      stress: { coverage: scored ? inS / scored : NaN, avgWidth: scored ? wS / scored : NaN },
+      fixed: { coverage: scored ? inF / scored : NaN, avgWidth: scored ? wF / scored : NaN } };
+  }
+
+  const api = { momentum, realVol, fitFull, compare, stressRange, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

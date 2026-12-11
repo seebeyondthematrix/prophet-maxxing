@@ -1,10 +1,11 @@
 {
-  "_help": "Edit this file to change what the site tracks, then run the 'Update data and site' workflow (or add tickers from that workflow's 'Tickers to add' box). FRED IDs: fred.stlouisfed.org. Transforms: level, yoy, mom_diff, diff12. pub_lag_months = months before the number is public. Target groups: index, sector, industry, intl, bond, commodity, fund, stock. select_p = how strict the 'significant only' test is (0.05 is the usual bar).",
+  "_help": "Edit this file to change what the site tracks, then run the 'Update data and site' workflow (or add tickers from that workflow's 'Tickers to add' box). FRED IDs: fred.stlouisfed.org. Transforms: level, yoy, mom_diff, diff12. pub_lag_months = months before the number is public. Target groups: index, sector, industry, intl, bond, commodity, fund, stock. select_p = how strict the 'significant only' test is (0.05 is the usual bar). promoted = Variable Lab ids (e.g. VIXCLS) to make normal model inputs.",
   "analysis_start_year": 2000,
   "ridge_alpha": 0.1,
   "select_p": 0.05,
   "horizons": [1, 3, 6, 12],
   "weather_inputs": ["tavg", "pcp"],
+  "promoted": [],
   "extra_fred_series": [
     {"id": "UMCSENT", "name": "Consumer sentiment", "transform": "level", "pub_lag_months": 1,
      "agency": "University of Michigan Surveys of Consumers", "agency_url": "http://www.sca.isr.umich.edu/",

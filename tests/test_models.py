@@ -116,3 +116,18 @@ def test_weather_anomaly_removes_seasons():
     raw2[raw2.index.year > 2000] += 2.0
     out2 = transform_series(raw2, Series("T", "t", "a", "u", "anomaly", 1, "e", source="noaa"))
     assert np.allclose(out2[out2.index.year >= 2002].values, 2.0)
+
+
+def test_lab_compares_on_shared_months_and_price_features():
+    from quant.lab import compare, price_features
+    X, px = _synthetic()
+    pf = price_features(px)
+    assert abs(pf["MOM12"].iloc[24] - (px.iloc[24] / px.iloc[12] - 1) * 100) < 1e-9
+    assert pf["VOL12"].iloc[:12].isna().all() and pf["VOL12"].iloc[12:].notna().all()
+    base = walk_forward(X[["NOISE"]], px, None, horizon=1, min_train=60)
+    late = X["SIG"].copy()
+    late.iloc[:60] = np.nan  # a candidate with a shorter history
+    cand = walk_forward(X[["NOISE"]].assign(SIG=late), px, None, horizon=1, min_train=60)
+    a, b = compare(base, cand, 1)
+    assert a["months"] == b["months"] == len(cand.table)  # judged on the same months
+    assert b["width"] < a["width"]  # the real signal narrows the range
