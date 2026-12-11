@@ -6,9 +6,10 @@ It shows where every number comes from, fits weights from history (and lets you 
 own), runs an honest backtest, and gives a forecast with a range. A Variable Lab tests whether
 extra variables would make that range tighter. Hover any (i) for a plain-English explanation.
 
-It is one scrolling page over a 3D scene (a plug charging a quantum core that outputs the
-ticker's real price history). The scene is decoration only: it loads after the content,
-renders only while something moves, and lowers its own quality on slow devices.
+It's a guided walkthrough you flick through like pages: each step pins in place while you read and lifts
+away as the next one rises in, over a 3D scene (a plug charging a quantum core that outputs the ticker's
+real price history). The scene is decoration only: it loads after the content, draws only while
+something moves, and lowers its own quality on slow devices.
 
 Everything is free: FRED (no key needed), NOAA weather, Yahoo Finance prices, GitHub Actions and GitHub Pages.
 The site is public to anyone who has the link.
@@ -52,20 +53,25 @@ Edit `config.json` on GitHub (pencil icon), commit, and the site rebuilds itself
 1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 2. **Actions** tab: if asked, enable workflows. Then run **Update data and site** once.
 
-## Sections of the page
+## The walkthrough
 
-One page; the buttons at the top jump to a section and links like `?t=AAPL&h=6#lab` open a ticker,
-horizon and section directly. Every section starts with a short "What this section shows" card.
+The buttons at the top jump to a chapter; links like `?t=AAPL&h=6#range` open a ticker, horizon and page
+directly. Details (tables, sliders, full lists) open in a side panel so the pages stay short.
 
-| Section | What it shows |
+| Page | What it explains |
 | --- | --- |
-| Overview | Price chart with a forecast cone, what's pushing the forecast, and how unusual the economy is today. |
-| Weights | Choose "only significant inputs" or "all inputs", see the weights as a chart, and drag sliders for your own (saved in your browser). |
-| Backtest | Growth of $1 and drops from the peak for significant-only, all-inputs and buy-and-hold, plus a scorecard. |
-| Links | Correlation of each input with later returns (faded = could be luck), a 0–12 month lead/lag map, and a rolling 5-year correlation. |
-| Economy | Where each input sits today vs. its history, with a chart of any input. |
-| Variable Lab | The stress-aware range, and 18 candidate variables, each scored by how much it narrows the honest backtest range. Switch any on to add it to the model. |
-| Sources | Source, agency, transform, publication lag, latest value, pull time and the exact downloaded file for every number. |
+| Intro | The question, and today's answer with its ranges. |
+| 1 · The question | What a return is, with the price chart and forecast cone. |
+| 2 · The ingredients | The 11 economic inputs, grouped by theme, and why publication delays matter. |
+| 3 · One common scale | How unusual each input is today (z-scores). |
+| 4 · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
+| 5 · Weighing the evidence | Weights and what's pushing today's forecast. Panel: set your own weights. |
+| 6 · The answer | Best guess, middle-half and 8-in-10 ranges, chance of a gain, and why ranges are wide. |
+| 7 · The honest test | The walk-forward replay, growth of $1. Panel: full scorecard and month-by-month decisions. |
+| 8 · How sure can we be? | How the range comes from past misses, and the stress-aware range. |
+| 9 · Variable Lab | Whether 18 extra variables tighten the range. Panel: switch them into the model. |
+| The big picture | An interactive diagram of the whole flow, from sources to answer, reflecting every toggle. |
+| Sources | Where every number comes from. Panel: every series, file and publication delay. |
 
 ## Variable Lab and the stress-aware range
 
@@ -75,9 +81,12 @@ financial conditions, rates, oil, the dollar, housing, job openings, M2, lending
 and volatility) is added to the standard inputs on its own and the backtest is rerun; the Lab shows the
 change in range width, return per year and hit rate on the same months. Expect most changes to be tiny.
 
-The stress-aware range (on by default, switch in the Lab) scales the range by the ticker's past-12-month
-volatility, with the ratio learned only from misses known at the time. Across tested tickers it was about
-10% narrower on average while landing closer to the 80% target.
+The stress-aware range (on by default) reads the ticker's recent daily price swings (an exponentially
+weighted volatility, `quant/lab.py: bumpiness`) and learns, only from misses already known at each date,
+how much bigger misses get when that is high. Ranges are log-normal shaped, so they never go below −100%.
+Across all 122 tickers × 4 horizons it gave ranges about 9% narrower than a fixed range, still containing
+about 81% of outcomes (target 80%); the middle-half range contained 52% (target 50%).
+`tests/check_engine.js` fails CI if that calibration drifts.
 
 ## Only significant inputs
 
@@ -99,8 +108,8 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `scripts/add_tickers.py`: adds tickers to `config.json` (used by the workflow's "Tickers to add" box)
 - `quant/`: data download (FRED, NOAA, Yahoo) and pull log, transforms, statistics, plain-English glossary
 - `quant/lab.py`: scoring for Variable Lab candidates
-- `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `style.css`)
-- `site/scene/`: the 3D scene (Three.js). `config.js` holds the section ranges, story stages and camera path in one place; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it
+- `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `diagram.js` for the flow diagram, `style.css`)
+- `site/scene/`: the 3D scene (Three.js). `config.js` holds the pages, chapters, story stages and camera path in one place; `progress.js` does the page flicking; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it
 - `tests/`: Python unit tests, and `check_engine.js`, which confirms the browser math matches Python
 - `.github/workflows/update.yml`: the refresh-and-publish job
 

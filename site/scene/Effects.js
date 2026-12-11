@@ -92,7 +92,7 @@ export function createEffects(ctx) {
     flash: 0,
     resize() { spMat.uniforms.uScale.value = innerHeight / 2; },
     update(f) {
-      dust.rotation.y = f.time * 0.008 + f.story * 0.25;
+      dust.rotation.y = f.time * 0.008 + f.story * 0.08;
       dust.position.y = Math.sin(f.time * 0.15) * 0.15;
       const c = stageT(f.story, cfg.stages.connect);
       // flash peaks right as the plug seats (~40% into the connect stage)

@@ -131,3 +131,19 @@ def test_lab_compares_on_shared_months_and_price_features():
     a, b = compare(base, cand, 1)
     assert a["months"] == b["months"] == len(cand.table)  # judged on the same months
     assert b["width"] < a["width"]  # the real signal narrows the range
+
+
+def test_bumpiness_reads_recent_daily_swings_at_month_end():
+    import numpy as np
+    import pandas as pd
+    from quant.lab import bumpiness
+    rng = np.random.default_rng(1)
+    days = pd.bdate_range("2020-01-01", "2021-12-31")
+    # calm year (1% daily moves) then a stormy year (3% daily moves)
+    r = np.r_[rng.normal(0, 0.01, 261), rng.normal(0, 0.03, len(days) - 261)]
+    px = pd.Series(100 * np.exp(np.cumsum(r)), index=days)
+    months = pd.date_range("2020-01-31", "2021-12-31", freq="ME")
+    g = bumpiness(px, months)
+    assert list(g.index) == list(months)
+    calm, stormy = g["2020-06":"2020-12"].mean(), g["2021-06":"2021-12"].mean()
+    assert 10 < calm < 22 and 35 < stormy < 60  # annualized %: 1% a day ~ 16, 3% ~ 48

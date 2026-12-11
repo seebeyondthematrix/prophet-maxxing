@@ -61,8 +61,11 @@ export function createPlug(ctx) {
       group.position.lerpVectors(P0, PN, a).lerp(PS, c);
       const idle = 1 - a; // floating motion fades out as it aligns
       group.position.y += Math.sin(f.time * 0.9) * 0.05 * idle;
-      group.rotation.set(lerp(0.28, 0, a) + Math.sin(f.time * 0.5) * 0.04 * idle,
-        lerp(0.9 + f.story * 3 + f.time * 0.12, 0, a), lerp(0.12, 0, a));
+      // A fixed three-quarter pose that eases straight as it approaches, plus a slow,
+      // small sway while idle. Nothing here is tied to scroll speed, so the plug and its
+      // long cable never whip around when you scroll quickly.
+      group.rotation.set(lerp(0.22, 0, a) + Math.sin(f.time * 0.5) * 0.03 * idle,
+        lerp(0.55, 0, a) + Math.sin(f.time * 0.23) * 0.05 * idle, lerp(0.1, 0, a));
       const power = 0.25 + 0.75 * Math.max(a * 0.5, c);
       ringMat.opacity = 0.25 + 0.75 * power * (0.9 + 0.1 * Math.sin(f.time * 3));
       tipGlow.material.opacity = 0.6 * a * (1 - c * 0.6);

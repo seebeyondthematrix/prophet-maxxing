@@ -127,12 +127,13 @@ export function start(host) {
     const st = PR.get(), target = reduced ? 1 : st.story;
     // ease toward the scroll value: smooth without a scroll-hijacking library
     const prev = story;
-    story += (target - story) * Math.min(1, dt * 5);
+    story += (target - story) * Math.min(1, dt * 3.2);
     if (Math.abs(target - story) < 1e-4) story = target;
     // push the focal point away from the text column on wide screens
-    const wantShift = innerWidth >= 1100 && !reduced ? (st.side === "left" ? -1 : 1) * cfg.focalShift : 0;
+    const dir = st.side === "left" ? -1 : st.side === "right" ? 1 : 0;
+    const wantShift = innerWidth >= 900 && !reduced ? dir * cfg.focalShift : 0;
     const prevShift = shift;
-    shift += (wantShift - shift) * Math.min(1, dt * 3);
+    shift += (wantShift - shift) * Math.min(1, dt * 2.2);
     mouse.cx += (mouse.x - mouse.cx) * Math.min(1, dt * 3);
     mouse.cy += (mouse.y - mouse.cy) * Math.min(1, dt * 3);
 

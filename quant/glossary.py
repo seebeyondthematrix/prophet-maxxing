@@ -50,8 +50,9 @@ HELP = {
               "from GitHub in a few minutes.",
     "weather": "Weather comes from NOAA: monthly temperature and rain+snow across the lower 48 states, compared "
                "with the usual for that month so the normal seasons don't count as a signal.",
-    "stress": "Instead of one fixed range, this scales the range by how much the ticker has swung over the past "
-              "12 months, using a ratio learned only from past forecast misses. Calm stretch = narrower range.",
+    "stress": "Instead of one fixed range, this one reads how much the price has been swinging day to day over the "
+              "last few weeks. Misses tend to be bigger after jumpy stretches, so the range widens then and narrows when "
+              "things are calm. How strongly it reacts is learned only from past misses.",
     "coverage": "Out of all past forecasts, how often the actual result landed inside the 80% range given at the "
                 "time. Close to 80% means the range is honest; much higher means it was wider than needed.",
     "lab_width": "Width of the 80% forecast range, in percentage points, measured on honest backtests. If adding a "

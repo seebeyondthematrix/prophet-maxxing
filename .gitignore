@@ -7,3 +7,5 @@ site/data.json
 site/raw/
 site/t/
 site/lab.json
+.DS_Store
+Icon?

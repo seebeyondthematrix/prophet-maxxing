@@ -25,7 +25,7 @@ from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTE
                            WEATHER_SERIES, custom_series)
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
-from quant.lab import compare as lab_compare, link as lab_link, price_features
+from quant.lab import bumpiness, compare as lab_compare, link as lab_link, price_features
 from quant.models import correlation_table, critical_t, fit_weights, walk_forward
 
 ROOT = Path(__file__).resolve().parent
@@ -195,7 +195,8 @@ def main(refresh: bool = True) -> dict:
                 **pulled(f"PX_{sym}")}
         targets.append(meta)
         (tdir / f"{sym}.json").write_text(json.dumps(_clean(
-            {**meta, "prices": _aligned(px_m, months), "stats": stats}), separators=(",", ":")))
+            {**meta, "prices": _aligned(px_m, months), "gauge": _aligned(_round6(bumpiness(px_raw, months)), months),
+             "stats": stats}), separators=(",", ":")))
         print("ok", sym, flush=True)
 
     raw_dir = SITE / "raw"

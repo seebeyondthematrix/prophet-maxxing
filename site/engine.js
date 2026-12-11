@@ -252,39 +252,68 @@
   // bumpiness (realVol); the typical ratio is learned from past misses only, then scaled by
   // today's bumpiness. Calm market -> narrower range, stormy market -> wider.
   // Also scores the plain fixed-width range the same honest way, so the two can be compared.
-  function stressRange(bt, px, h, minKnown = 24) {
-    const rv = realVol(px), rows = bt.rows.filter((r) => ok(r.actual));
-    let n = 0, sumRatio2 = 0, nAll = 0, sumErr = 0, sumErr2 = 0, q = 0;
-    let inS = 0, inF = 0, wS = 0, wF = 0, scored = 0;
-    const band = []; // per month: { t, pred, actual, sdS, sdF } for charting
-    for (const r of rows) {
-      // add every past row whose h-month outcome was known by month r.t
-      while (q < rows.length && rows[q].t + h <= r.t) {
-        const e = rows[q].actual - rows[q].pred, v = rv[rows[q].t];
-        nAll++; sumErr += e; sumErr2 += e * e;
-        if (ok(v) && v > 0) { n++; sumRatio2 += (e / v) ** 2; }
-        q++;
-      }
-      const v = rv[r.t];
-      if (n < minKnown || nAll < minKnown || !ok(v)) continue;
-      const sdS = Math.sqrt(sumRatio2 / n) * v;
-      const m = sumErr / nAll, sdF = Math.sqrt(Math.max(sumErr2 / nAll - m * m, 0) * nAll / (nAll - 1));
-      const e = r.actual - r.pred;
-      if (Math.abs(e) <= Z80 * sdS) inS++;
-      if (Math.abs(e) <= Z80 * sdF) inF++;
-      wS += 2 * Z80 * sdS; wF += 2 * Z80 * sdF; scored++;
-      band.push({ t: r.t, pred: r.pred, actual: r.actual, sdS, sdF });
+  // ---------- Stress-aware range ----------
+  // How big the forecast misses tend to be, given how bumpy the ticker has been lately.
+  // gauge[t] = recent daily-price bumpiness at month t (see quant/lab.py bumpiness).
+  // Fit on misses already known at the time:  log(miss^2) = a + b * log(gauge),
+  // b kept between 0 (ignore bumpiness) and 2.4, then rescaled so the average squared
+  // miss matches. Ranges are best guess +/- z * sd (z = 1.28 for 8 in 10, 0.67 for half).
+  const Z50 = 0.6744897501960817;
+  // Range for a return with this best guess and spread (both in %). Prices can't fall more
+  // than 100%, so instead of a symmetric +/- band we use a log-normal shape with the same
+  // average and spread: almost symmetric for small spreads, stretched upward (and never
+  // below -100%) for very bumpy tickers.
+  function band(exp, sd, z) {
+    const m = 1 + exp / 100;
+    if (!ok(exp) || !ok(sd)) return [NaN, NaN];
+    if (m <= 0.05) return [Math.max(-100, exp - z * sd), exp + z * sd];
+    const s2 = Math.log(1 + (sd / 100) ** 2 / (m * m)), s = Math.sqrt(s2), mu = Math.log(m) - s2 / 2;
+    return [(Math.exp(mu - z * s) - 1) * 100, (Math.exp(mu + z * s) - 1) * 100];
+  }
+  function missModel(E, Gl) {
+    const n = E.length;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i++) { const x = Gl[i], y = Math.log(E[i] * E[i] + 1e-6); sx += x; sy += y; sxx += x * x; sxy += x * y; }
+    const vx = sxx - (sx * sx) / n;
+    let b = vx > 1e-9 ? (sxy - (sx * sy) / n) / vx : 0;
+    b = Math.max(0, Math.min(2.4, b));
+    const a = (sy - b * sx) / n;
+    let c = 0;
+    for (let i = 0; i < n; i++) c += (E[i] * E[i]) / Math.exp(a + b * Gl[i]);
+    c /= n;
+    return { sdAt: (g) => Math.sqrt(c * Math.exp(a + b * Math.log(g))), slope: b / 2 };
+  }
+  function stressRange(bt, gauge, h, minKnown = 36) {
+    const rows = bt.rows.filter((r) => ok(r.actual) && ok(gauge?.[r.t]) && gauge[r.t] > 0);
+    const hist = []; // per month: { t, pred, actual, sdS, sdF, s80, f80 } for charting
+    const tally = { inS: 0, inF: 0, in50S: 0, in50F: 0, wS: 0, wF: 0, w50S: 0, w50F: 0 };
+    let scored = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], E = [], Gl = [];
+      for (let j = 0; j < i && rows[j].t + h <= r.t; j++) { E.push(rows[j].actual - rows[j].pred); Gl.push(Math.log(gauge[rows[j].t])); }
+      if (E.length < minKnown) continue;
+      const sdS = missModel(E, Gl).sdAt(gauge[r.t]);
+      const sdF = Math.sqrt(E.reduce((s, e) => s + e * e, 0) / E.length);
+      const a = r.actual, inB = ([lo, hi]) => a >= lo && a <= hi, wid = ([lo, hi]) => hi - lo;
+      const bS = band(r.pred, sdS, Z80), bF = band(r.pred, sdF, Z80), cS = band(r.pred, sdS, Z50), cF = band(r.pred, sdF, Z50);
+      tally.inS += inB(bS); tally.inF += inB(bF); tally.in50S += inB(cS); tally.in50F += inB(cF);
+      tally.wS += wid(bS); tally.wF += wid(bF); tally.w50S += wid(cS); tally.w50F += wid(cF);
+      scored++;
+      hist.push({ t: r.t, pred: r.pred, actual: r.actual, sdS, sdF, s80: bS, f80: bF });
     }
     // today's values use every known miss
-    let nn = 0, rr = 0;
-    for (const r of rows) { const v = rv[r.t]; if (ok(v) && v > 0) { nn++; rr += ((r.actual - r.pred) / v) ** 2; } }
-    let t = rv.length - 1; while (t >= 0 && !ok(rv[t])) t--;
-    const sdNow = nn >= minKnown && t >= 0 ? Math.sqrt(rr / nn) * rv[t] : NaN;
-    return { sdNow, volNow: t >= 0 ? rv[t] : NaN, scored, band, Z80,
-      stress: { coverage: scored ? inS / scored : NaN, avgWidth: scored ? wS / scored : NaN },
-      fixed: { coverage: scored ? inF / scored : NaN, avgWidth: scored ? wF / scored : NaN } };
+    let t = gauge ? gauge.length - 1 : -1; while (t >= 0 && !(ok(gauge[t]) && gauge[t] > 0)) t--;
+    let sdNow = NaN, slope = NaN;
+    if (rows.length >= minKnown && t >= 0) {
+      const m = missModel(rows.map((r) => r.actual - r.pred), rows.map((r) => Math.log(gauge[r.t])));
+      sdNow = m.sdAt(gauge[t]); slope = m.slope;
+    }
+    const k = (v) => (scored ? v / scored : NaN);
+    return { sdNow, gaugeNow: t >= 0 ? gauge[t] : NaN, slope, scored, band: hist, Z80, Z50,
+      stress: { coverage: k(tally.inS), avgWidth: k(tally.wS), coverage50: k(tally.in50S), avgWidth50: k(tally.w50S) },
+      fixed: { coverage: k(tally.inF), avgWidth: k(tally.wF), coverage50: k(tally.in50F), avgWidth50: k(tally.w50F) } };
   }
 
-  const api = { momentum, realVol, fitFull, compare, stressRange, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  const api = { momentum, realVol, fitFull, compare, stressRange, Z50, band, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -136,7 +136,7 @@ export function createCore(ctx) {
     update(f) {
       const k = stageT(f.story, cfg.stages.core);
       const after = stageT(f.story, cfg.stages.output);
-      spin.rotation.y = f.time * 0.06 + f.story * 1.6;
+      spin.rotation.y = f.time * 0.06; // slow constant turn, not tied to scrolling
       // the chip wakes first, then tiers light one by one from the bottom up
       const chipOn = smooth(0, 0.18, k);
       chipMat.emissiveIntensity = 1.6 * chipOn;

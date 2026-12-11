@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-side="left">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070d">
 <meta name="color-scheme" content="dark">
 <title>Econ vs. Markets</title>
-<meta name="description" content="Tests whether economic data like inflation, jobs, interest rates and weather has lined up with future stock and index returns, with auditable sources, adjustable weights, an honest backtest, a forecast and a Variable Lab.">
+<meta name="description" content="A step-by-step statistics experiment: can public economic data like inflation, jobs and interest rates predict where a stock or index goes next? Honest backtests, plain-English explanations, every source linked.">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
@@ -18,12 +18,13 @@
 <body>
 <!-- 3D background: a static gradient until the scene loads, then the canvas fades in -->
 <div id="scene" aria-hidden="true"></div>
-<div id="veil" aria-hidden="true"></div>
+<!-- soft shade on whichever side the text is on (no boxes behind the words) -->
+<div id="scrim" aria-hidden="true"><i class="l"></i><i class="r"></i><i class="c"></i></div>
 <div id="grain" aria-hidden="true"></div>
 
 <header class="hdr">
   <div class="hdr-row wrap">
-    <a class="brand" href="#overview"><span class="brand-dot"></span><span class="brand-txt">Econ vs. Markets</span></a>
+    <a class="brand" href="#intro"><span class="brand-dot"></span><span class="brand-txt">Econ vs. Markets</span></a>
     <div class="search" id="searchBox">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search tickers or names"
@@ -33,25 +34,38 @@
     <div class="horizon"><span class="hlabel">Look ahead</span>
       <div class="seg" role="group" aria-label="How far ahead" id="horizons"></div><span id="hzTip"></span></div>
   </div>
-  <nav class="selectors wrap" id="selectors" aria-label="Sections"></nav>
+  <nav class="selectors wrap" id="selectors" aria-label="Chapters"></nav>
   <div class="charge" aria-hidden="true"><span id="charge"></span></div>
 </header>
 
 <main id="main">
-  <section id="overview" class="sec" data-side="left" aria-labelledby="h-overview"></section>
-  <section id="weights" class="sec" data-side="right" aria-labelledby="h-weights"></section>
-  <section id="backtest" class="sec" data-side="left" aria-labelledby="h-backtest"></section>
-  <section id="corr" class="sec" data-side="right" aria-labelledby="h-corr"></section>
-  <section id="now" class="sec" data-side="left" aria-labelledby="h-now"></section>
-  <section id="lab" class="sec" data-side="right" aria-labelledby="h-lab"></section>
-  <section id="sources" class="sec" data-side="left" aria-labelledby="h-sources"></section>
-  <footer class="foot"><p>Statistical estimates from historical relationships, not investment advice. Economic links to stock returns are usually weak and change over time.</p></footer>
+  <section id="intro" class="page" aria-labelledby="h-intro"><div class="pin"></div></section>
+  <section id="question" class="page" aria-labelledby="h-question"><div class="pin"></div></section>
+  <section id="inputs" class="page" aria-labelledby="h-inputs"><div class="pin"></div></section>
+  <section id="unusual" class="page" aria-labelledby="h-unusual"><div class="pin"></div></section>
+  <section id="links" class="page" aria-labelledby="h-links"><div class="pin"></div></section>
+  <section id="weights" class="page" aria-labelledby="h-weights"><div class="pin"></div></section>
+  <section id="forecast" class="page" aria-labelledby="h-forecast"><div class="pin"></div></section>
+  <section id="test" class="page" aria-labelledby="h-test"><div class="pin"></div></section>
+  <section id="range" class="page" aria-labelledby="h-range"><div class="pin"></div></section>
+  <section id="lab" class="page" aria-labelledby="h-lab"><div class="pin"></div></section>
+  <section id="diagram" class="page" aria-labelledby="h-diagram"><div class="pin"></div></section>
+  <section id="sources" class="page" aria-labelledby="h-sources"><div class="pin"></div></section>
 </main>
+
+<!-- slide-out panel for the details (tables, sliders, full lists) -->
+<div id="drawerBack" class="drawer-back" hidden></div>
+<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawer-head"><h2 id="drawerTitle"></h2><button type="button" class="drawer-x" id="drawerX" aria-label="Close">×</button></div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+<div id="dtip" class="dtip" role="tooltip" hidden></div>
 
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script src="scene/config.js"></script>
 <script src="scene/progress.js"></script>
 <script src="engine.js"></script>
+<script src="diagram.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
