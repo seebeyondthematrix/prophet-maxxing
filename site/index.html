@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Econ vs. markets</title>
+<meta name="description" content="Tests whether economic data like inflation, jobs and interest rates has lined up with future stock and index returns, with auditable sources, adjustable weights, an honest backtest and a forecast.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="strip">
+  <div class="wrap">
+    <p class="kicker">Econ vs. markets</p>
+    <h1 id="headline">Loading the latest data…</h1>
+    <p class="meta" id="meta"></p>
+  </div>
+</header>
+
+<section class="controls wrap" aria-label="Choose what to analyze">
+  <div class="seg" role="group" aria-label="Target type">
+    <button data-group="fund" class="on">Indexes and sectors</button>
+    <button data-group="stock">Single stocks</button>
+  </div>
+  <label>Target <select id="target"></select></label>
+  <div class="seg" role="group" aria-label="Horizon" id="horizons"></div>
+  <span id="hzTip"></span>
+</section>
+
+<section class="kpis wrap" id="kpis" aria-live="polite"></section>
+
+<nav class="tabs wrap" id="tabs" aria-label="Sections">
+  <button data-tab="forecast" class="on">Forecast</button>
+  <button data-tab="weights">Weights</button>
+  <button data-tab="backtest">Backtest</button>
+  <button data-tab="corr">Correlations</button>
+  <button data-tab="now">Now vs. history</button>
+  <button data-tab="sources">Sources</button>
+</nav>
+
+<main class="wrap">
+  <section data-panel="forecast" class="panel on"></section>
+  <section data-panel="weights" class="panel"></section>
+  <section data-panel="backtest" class="panel"></section>
+  <section data-panel="corr" class="panel"></section>
+  <section data-panel="now" class="panel"></section>
+  <section data-panel="sources" class="panel"></section>
+</main>
+
+<footer class="wrap foot">
+  <p>Statistical estimates from historical relationships, not investment advice. Economic links to stock returns are usually weak and change over time.</p>
+</footer>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

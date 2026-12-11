@@ -1,0 +1,181 @@
+"""Statistics: correlations, fitted weights, walk-forward backtest, forecast.
+
+Notes on honesty:
+- Forward returns over several months overlap, which makes ordinary p-values
+  look better than they are. We use Newey-West (HAC) standard errors.
+- The backtest only fits on data whose outcome was already known at the time,
+  and inputs are standardized with expanding (past-only) means.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from scipy.stats import norm
+
+from .features import expanding_zscore, forward_returns, full_zscore
+
+
+# ---------- correlations ----------
+
+def correlation_table(X: pd.DataFrame, y: pd.Series, horizon: int) -> pd.DataFrame:
+    rows = []
+    for c in X.columns:
+        d = pd.concat([X[c], y], axis=1).dropna()
+        if len(d) < 24:
+            continue
+        r = d.iloc[:, 0].corr(d.iloc[:, 1])
+        zx = (d.iloc[:, 0] - d.iloc[:, 0].mean()) / d.iloc[:, 0].std()
+        res = sm.OLS(d.iloc[:, 1], sm.add_constant(zx)).fit(
+            cov_type="HAC", cov_kwds={"maxlags": max(horizon, 1)})
+        rows.append({"series": c, "correlation": r, "r_squared": r * r,
+                     "p_value": float(res.pvalues.iloc[1]), "months": len(d),
+                     "from": d.index.min().date(), "to": d.index.max().date()})
+    out = pd.DataFrame(rows)
+    return out.sort_values("correlation", key=np.abs, ascending=False) if len(out) else out
+
+
+def lag_correlations(X: pd.DataFrame, y: pd.Series, max_lag: int = 12) -> pd.DataFrame:
+    """Correlation of the input from `lag` months earlier with the forward return."""
+    out = {}
+    for c in X.columns:
+        out[c] = [X[c].shift(lag).corr(y) for lag in range(max_lag + 1)]
+    return pd.DataFrame(out, index=pd.Index(range(max_lag + 1), name="lag_months")).T
+
+
+def rolling_correlation(x: pd.Series, y: pd.Series, window: int = 60) -> pd.Series:
+    d = pd.concat([x, y], axis=1).dropna()
+    return d.iloc[:, 0].rolling(window).corr(d.iloc[:, 1])
+
+
+# ---------- weights ----------
+
+@dataclass
+class Fit:
+    intercept: float
+    weights: pd.Series         # per 1 standard deviation of each input, in % return
+    t_stats: pd.Series
+    r_squared: float
+    months: int
+    resid_sd: float
+
+
+def _ridge(Z: np.ndarray, y: np.ndarray, alpha: float) -> tuple[float, np.ndarray]:
+    ym = y.mean()
+    zm = Z.mean(axis=0)
+    Zc, yc = Z - zm, y - ym
+    n, k = Zc.shape
+    beta = np.linalg.solve(Zc.T @ Zc + alpha * n * np.eye(k), Zc.T @ yc)
+    return float(ym - zm @ beta), beta
+
+
+def fit_weights(X: pd.DataFrame, y: pd.Series, horizon: int, alpha: float = 0.1) -> Fit:
+    Z = full_zscore(X)
+    d = pd.concat([Z, y.rename("_y")], axis=1).dropna()
+    Zm, yv = d[X.columns].values, d["_y"].values
+    b0, beta = _ridge(Zm, yv, alpha)
+    pred = b0 + Zm @ beta
+    ss_res = float(((yv - pred) ** 2).sum())
+    ss_tot = float(((yv - yv.mean()) ** 2).sum())
+    ols = sm.OLS(yv, sm.add_constant(Zm)).fit(cov_type="HAC", cov_kwds={"maxlags": max(horizon, 1)})
+    return Fit(b0, pd.Series(beta, index=X.columns), pd.Series(ols.tvalues[1:], index=X.columns),
+               1 - ss_res / ss_tot if ss_tot else float("nan"), len(d),
+               float(np.sqrt(ss_res / max(len(d) - len(beta) - 1, 1))))
+
+
+# ---------- backtest ----------
+
+@dataclass
+class Backtest:
+    table: pd.DataFrame        # monthly: prediction, position, returns, equity curves
+    stats: pd.DataFrame        # strategy vs buy-and-hold summary
+    oos_error_sd: float        # spread of out-of-sample prediction errors
+
+
+def walk_forward(X: pd.DataFrame, px_m: pd.Series, cash_rate_m: pd.Series | None, horizon: int,
+                 alpha: float = 0.1, min_train: int = 60,
+                 manual: tuple[float, pd.Series] | None = None) -> Backtest:
+    """Each month, fit only on history whose outcome is already known, then decide.
+
+    Position: fully invested when the predicted return beats cash over the
+    horizon, otherwise in T-bills. P&L is booked monthly.
+    """
+    y = forward_returns(px_m, horizon)
+    r1 = forward_returns(px_m, 1)
+    Zx = expanding_zscore(X)
+    cash = (cash_rate_m.reindex(px_m.index).ffill() / 12) if cash_rate_m is not None else pd.Series(0.0, index=px_m.index)
+    dates = Zx.dropna().index.intersection(px_m.index)
+    rows = []
+    for i, t in enumerate(dates):
+        known = dates[: max(i - horizon + 1, 0)]  # outcome of month s known at t if s+h <= t
+        if manual is None:
+            train = pd.concat([Zx.loc[known], y.loc[known].rename("_y")], axis=1).dropna()
+            if len(train) < min_train:
+                continue
+            b0, beta = _ridge(train[X.columns].values, train["_y"].values, alpha)
+        else:
+            if i < min_train:
+                continue
+            b0, beta = manual[0], manual[1].reindex(X.columns).fillna(0).values
+        pred = b0 + float(Zx.loc[t].values @ beta)
+        hurdle = float(cash.get(t, 0.0)) * horizon
+        pos = 1.0 if pred > hurdle else 0.0
+        rows.append({"date": t, "predicted_%": pred, "actual_%": y.get(t, np.nan),
+                     "position": pos, "asset_1m_%": r1.get(t, np.nan), "cash_1m_%": float(cash.get(t, 0.0))})
+    tab = pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame()
+    if tab.empty:
+        return Backtest(tab, pd.DataFrame(), float("nan"))
+    tab = tab.dropna(subset=["asset_1m_%"])
+    tab["strategy_1m_%"] = tab["position"] * tab["asset_1m_%"] + (1 - tab["position"]) * tab["cash_1m_%"]
+    tab["strategy_growth"] = (1 + tab["strategy_1m_%"] / 100).cumprod()
+    tab["buy_hold_growth"] = (1 + tab["asset_1m_%"] / 100).cumprod()
+    err = (tab["actual_%"] - tab["predicted_%"]).dropna()
+    hit = (np.sign(tab["predicted_%"] - tab["cash_1m_%"] * horizon)
+           == np.sign(tab["actual_%"] - tab["cash_1m_%"] * horizon)).loc[tab["actual_%"].notna()].mean()
+    stats = pd.DataFrame({
+        "Strategy": _perf(tab["strategy_1m_%"], tab["cash_1m_%"]),
+        "Buy and hold": _perf(tab["asset_1m_%"], tab["cash_1m_%"]),
+    })
+    stats.loc["Direction hit rate"] = [hit, np.nan]
+    stats.loc["Time invested"] = [tab["position"].mean(), 1.0]
+    return Backtest(tab, stats, float(err.std()))
+
+
+def _perf(r_pct: pd.Series, cash_pct: pd.Series) -> pd.Series:
+    r = r_pct / 100
+    n = len(r)
+    growth = (1 + r).prod()
+    cagr = growth ** (12 / n) - 1 if n else np.nan
+    vol = r.std() * np.sqrt(12)
+    excess = r - cash_pct / 100
+    sharpe = excess.mean() / excess.std() * np.sqrt(12) if excess.std() else np.nan
+    curve = (1 + r).cumprod()
+    mdd = (curve / curve.cummax() - 1).min()
+    return pd.Series({"Annual return": cagr, "Volatility": vol, "Sharpe ratio": sharpe,
+                      "Worst drawdown": mdd, "Months": n})
+
+
+# ---------- forecast ----------
+
+@dataclass
+class Forecast:
+    as_of: pd.Timestamp
+    expected_pct: float
+    low_pct: float
+    high_pct: float
+    prob_up: float
+    contributions: pd.Series
+
+
+def make_forecast(X: pd.DataFrame, intercept: float, weights: pd.Series, error_sd: float) -> Forecast:
+    Z = full_zscore(X).ffill(limit=2).dropna()
+    last = Z.iloc[-1]
+    contrib = last * weights.reindex(last.index).fillna(0)
+    exp = intercept + float(contrib.sum())
+    sd = error_sd if np.isfinite(error_sd) and error_sd > 0 else float("nan")
+    z80 = norm.ppf(0.9)
+    return Forecast(Z.index[-1], exp, exp - z80 * sd, exp + z80 * sd,
+                    float(1 - norm.cdf(0, loc=exp, scale=sd)) if np.isfinite(sd) else float("nan"),
+                    contrib.sort_values(key=np.abs, ascending=False))

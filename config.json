@@ -1,0 +1,31 @@
+{
+  "_help": "Edit this file to change what the site tracks, then run the 'Update data and site' workflow. FRED IDs: fred.stlouisfed.org. Transforms: level, yoy, mom_diff, diff12. pub_lag_months = months before the number is public.",
+  "analysis_start_year": 2000,
+  "ridge_alpha": 0.1,
+  "horizons": [1, 3, 6, 12],
+  "extra_fred_series": [
+    {"id": "UMCSENT", "name": "Consumer sentiment", "transform": "level", "pub_lag_months": 1,
+     "agency": "University of Michigan Surveys of Consumers", "agency_url": "http://www.sca.isr.umich.edu/",
+     "plain": "How upbeat households feel about their finances and the economy (survey index)."}
+  ],
+  "targets": {
+    "SPY": ["index", "S&P 500 (large U.S. companies)"],
+    "QQQ": ["index", "Nasdaq-100 (large tech-heavy)"],
+    "DIA": ["index", "Dow Jones Industrial Average"],
+    "IWM": ["index", "Russell 2000 (small companies)"],
+    "XLK": ["sector", "Technology sector"],
+    "XLF": ["sector", "Financials sector"],
+    "XLE": ["sector", "Energy sector"],
+    "XLV": ["sector", "Health care sector"],
+    "XLY": ["sector", "Consumer discretionary sector"],
+    "XLP": ["sector", "Consumer staples sector"],
+    "XLI": ["sector", "Industrials sector"],
+    "XLU": ["sector", "Utilities sector"],
+    "XLB": ["sector", "Materials sector"],
+    "AAPL": ["stock", "Apple"],
+    "MSFT": ["stock", "Microsoft"],
+    "NVDA": ["stock", "Nvidia"],
+    "AMZN": ["stock", "Amazon"],
+    "JPM": ["stock", "JPMorgan Chase"]
+  }
+}

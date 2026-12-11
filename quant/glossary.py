@@ -1,0 +1,39 @@
+"""Plain-English explanations shown when you hover over the (?) icons."""
+
+HELP = {
+    "target": "The stock or index we're trying to explain. Prices come from Yahoo Finance and include dividends.",
+    "horizon": "How far ahead we look. '3 months' asks: does today's data say anything about the next 3 months of returns?",
+    "correlation": "From -1 to +1. Near +1: when this input is high, returns tend to be high. Near -1: the opposite. "
+                   "Near 0: no straight-line link. Correlation alone never proves cause and effect.",
+    "r_squared": "Share of the ups and downs in returns that this input 'explains'. 0.05 means 5%. "
+                 "For stock returns, even a few percent is notable.",
+    "p_value": "Rough odds of seeing a link this strong by pure luck. Below 0.05 is the usual bar. "
+               "Adjusted for overlapping months so it isn't overconfident.",
+    "lag": "How many months earlier the input is measured. A strong value at lag 6 means the input from 6 months "
+           "ago lined up with returns, suggesting it may lead the market.",
+    "rolling": "The correlation recalculated over a moving 5-year window. If it flips sign a lot, the relationship "
+               "isn't stable and shouldn't be trusted much.",
+    "weight": "How many percentage points of expected return the model adds when this input is one 'standard "
+              "deviation' above its usual level (a typical-sized move). Positive: high values are bullish.",
+    "t_stat": "How confident the fit is that the weight isn't zero. Roughly, beyond +2 or -2 is meaningful.",
+    "ridge": "Shrinks all weights toward zero to avoid over-fitting the past. Higher = more cautious weights.",
+    "zscore": "How unusual today's value is: 0 is average, +1 is a typical high, +2 is rare.",
+    "percentile": "Where today's value ranks in its own history. 90 means higher than 90% of past months.",
+    "backtest": "Replays history month by month. Each month the model is fit only on data that was public "
+                "at the time, then decides: hold the target or hold cash (T-bills).",
+    "cagr": "Average yearly growth rate, compounded.",
+    "volatility": "How bumpy the ride was (yearly standard deviation of returns). Lower is smoother.",
+    "sharpe": "Return above cash per unit of bumpiness. Above 0.5 is decent, above 1 is very good.",
+    "drawdown": "Largest drop from a peak to a later low.",
+    "hit_rate": "How often the model called the direction (beat cash or not) correctly. 50% is a coin flip.",
+    "expected": "The model's best guess for the return over the horizon, given today's inputs and the weights.",
+    "range": "80% range: based on how wrong the model was in the backtest, the outcome landed inside a range "
+             "this wide about 4 times out of 5.",
+    "prob_up": "The model's estimated chance the return is above zero.",
+    "contribution": "How much each input is pushing today's forecast up or down: weight × how unusual it is today.",
+    "pub_lag": "Months we assume pass before a number is public. CPI for March comes out in mid-April, so it's "
+               "only usable from the end of April. Keeps the backtest honest.",
+    "transform": "How the raw number is converted. Year-over-year (%) removes seasonal patterns and growth trends.",
+    "revisions": "FRED gives today's revised numbers, which can differ from what was first reported. This makes "
+                 "backtests look slightly better than they would have in real time.",
+}
