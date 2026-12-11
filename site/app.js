@@ -61,7 +61,7 @@ function latestOf(c) {
 
 function compute() {
   const tg = tgt(), X = Xcols(), fit = curFit();
-  const btSel = E.walkForward(X, tg.prices, D.cash_rate, S.h, D.ridge_alpha, 60, null, D.select_p);
+  const btSel = E.walkForward(X, tg.prices, D.cash_rate, S.h, D.ridge_alpha, 60, null, D.select_t);
   const btAll = E.walkForward(X, tg.prices, D.cash_rate, S.h, D.ridge_alpha);
   const btMine = S.manualOn ? E.walkForward(X, tg.prices, D.cash_rate, S.h, D.ridge_alpha, 60, { b0: fit.intercept, beta: manualWeights() }) : null;
   const bt = btMine || (S.mode === "sel" ? btSel : btAll);

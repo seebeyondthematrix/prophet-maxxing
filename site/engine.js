@@ -74,9 +74,9 @@
     return { b0: ym - zm.reduce((s, v, j) => s + v * beta[j], 0), beta };
   }
 
-  // p-value of the slope in y = a + b*z for each column, Newey-West errors.
-  // Mirrors quant/models.py::hac_slope_p. cols: array of columns (each an array over rows).
-  function hacP(cols, y, lags) {
+  // t-stat of the slope in y = a + b*z for each column, Newey-West errors.
+  // Mirrors quant/models.py::hac_slope_t. cols: array of columns (each an array over rows).
+  function hacT(cols, y, lags) {
     const n = y.length, ym = mean(y);
     return cols.map((z) => {
       const zm = mean(z); let sxx = 0, sxy = 0;
@@ -88,8 +88,7 @@
         let g = 0; for (let i = l; i < n; i++) g += psi[i] * psi[i - l];
         s += 2 * (1 - l / (lags + 1)) * g;
       }
-      const t = b / (Math.sqrt(s) / sxx);
-      return 2 * (1 - normCdf(Math.abs(t)));
+      return b / (Math.sqrt(s) / sxx);
     });
   }
 
@@ -103,8 +102,9 @@
   }
 
   // Walk-forward backtest; same rules as quant/models.py::walk_forward.
-  // selectP: if set, each month keeps only inputs whose link passes p < selectP on past data.
-  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null, selectP = null) {
+  // selectT: if set, each month keeps only inputs whose link passes |t| > selectT on past data
+  // (data.json's select_t is the cutoff for p < select_p).
+  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null, selectT = null) {
     const y = fwd(px, h), r1 = fwd(px, 1);
     const Z = Xcols.map((c) => expandingZ(c));
     const cash = ffill(cashRate, Infinity).map((v) => (ok(v) ? v / 12 : null));
@@ -119,9 +119,9 @@
         const known = dates.slice(0, Math.max(i - h + 1, 0)).filter((s) => ok(y[s]));
         if (known.length < minTrain) continue;
         const ytr = known.map((s) => y[s]);
-        if (selectP !== null) {
-          const p = hacP(Z.map((c) => known.map((s) => c[s])), ytr, Math.max(h, 1));
-          used = used.filter((j) => p[j] < selectP);
+        if (selectT !== null) {
+          const t = hacT(Z.map((c) => known.map((s) => c[s])), ytr, Math.max(h, 1));
+          used = used.filter((j) => Math.abs(t[j]) > selectT);
         }
         const beta = new Array(Z.length).fill(0);
         if (used.length) {
@@ -195,6 +195,6 @@
       z: Z.map((c) => c[t]) };
   }
 
-  const api = { fwd, expandingZ, fullZ, ffill, ridge, hacP, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  const api = { fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

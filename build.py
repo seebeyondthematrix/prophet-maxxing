@@ -24,7 +24,7 @@ from quant import data
 from quant.catalog import CASH_SERIES, STARTER_SERIES, TRANSFORMS, WEATHER_SERIES, custom_series
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
-from quant.models import correlation_table, fit_weights, walk_forward
+from quant.models import correlation_table, critical_t, fit_weights, walk_forward
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
@@ -42,6 +42,12 @@ def _clean(v):
     if isinstance(v, (pd.Timestamp,)):
         return v.strftime("%Y-%m-%d")
     return v
+
+
+def _round6(s: pd.Series | pd.DataFrame):
+    """Round exactly like data.json does, so Python computes on the numbers the browser sees."""
+    f = lambda v: v if pd.isna(v) else round(float(v), 6)
+    return s.map(f) if isinstance(s, pd.DataFrame) else s.map(f)
 
 
 def _aligned(s: pd.Series | None, months: pd.DatetimeIndex) -> list:
@@ -92,9 +98,9 @@ def main(refresh: bool = True) -> dict:
 
     start = pd.Timestamp(f"{int(cfg['analysis_start_year'])}-01-01")
     X = build_feature_frame(raws, specs)
-    X = X[X.index >= start]
+    X = _round6(X[X.index >= start])
     months = X.index
-    cash_m = transform_series(cash_raw, CASH_SERIES)
+    cash_m = _round6(transform_series(cash_raw, CASH_SERIES))
 
     symbols = list(cfg["targets"])
     fresh = data.prefetch_prices(symbols) if refresh else set()
@@ -126,7 +132,7 @@ def main(refresh: bool = True) -> dict:
         try:
             px_raw = data.fetch_prices(sym, refresh=refresh and sym not in fresh)
             px_m = data.monthly_prices(px_raw)
-            px_m = px_m[px_m.index >= start]
+            px_m = _round6(px_m[px_m.index >= start])
             if len(px_m) < 24:
                 raise ValueError("less than 2 years of monthly prices")
         except Exception as e:
@@ -171,7 +177,7 @@ def main(refresh: bool = True) -> dict:
     out = {
         "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "analysis_start": start.strftime("%Y-%m"),
-        "ridge_alpha": cfg["ridge_alpha"], "select_p": select_p, "horizons": cfg["horizons"],
+        "ridge_alpha": cfg["ridge_alpha"], "select_p": select_p, "select_t": critical_t(select_p), "horizons": cfg["horizons"],
         "months": [m.strftime("%Y-%m") for m in months],
         "inputs": list(X.columns),
         "X": {c: _aligned(X[c], months) for c in X.columns},

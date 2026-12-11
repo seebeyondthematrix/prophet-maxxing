@@ -10,7 +10,7 @@ let worst = 0, n = 0;
 for (const meta of D.targets) {
   const tg = JSON.parse(fs.readFileSync(path.join(site, "t", meta.symbol + ".json"), "utf8"));
   for (const h of D.horizons) {
-    for (const [key, sel] of [["check", null], ["check_sel", D.select_p]]) {
+    for (const [key, sel] of [["check", null], ["check_sel", D.select_t]]) {
       const py = tg.stats[String(h)][key];
       const js = E.walkForward(X, tg.prices, D.cash_rate, h, D.ridge_alpha, 60, null, sel);
       if (js.rows.length !== py.months) throw new Error(`${tg.symbol} h=${h} ${key}: months ${js.rows.length} vs ${py.months}`);

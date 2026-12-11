@@ -53,12 +53,11 @@ def rolling_correlation(x: pd.Series, y: pd.Series, window: int = 60) -> pd.Seri
     return d.iloc[:, 0].rolling(window).corr(d.iloc[:, 1])
 
 
-def hac_slope_p(Z: np.ndarray, y: np.ndarray, lags: int) -> np.ndarray:
-    """p-value of the slope in y = a + b*z, run separately for each column of Z.
+def hac_slope_t(Z: np.ndarray, y: np.ndarray, lags: int) -> np.ndarray:
+    """t-stat of the slope in y = a + b*z, run separately for each column of Z.
 
-    Newey-West (Bartlett kernel) standard errors, normal approximation; the same
-    numbers statsmodels gives for OLS(...).fit(cov_type="HAC", maxlags=lags).
-    Mirrored in site/engine.js.
+    Newey-West (Bartlett kernel) standard errors; the same numbers statsmodels
+    gives for OLS(...).fit(cov_type="HAC", maxlags=lags). Mirrored in site/engine.js.
     """
     Z = np.asarray(Z, float)
     y = np.asarray(y, float)
@@ -70,8 +69,18 @@ def hac_slope_p(Z: np.ndarray, y: np.ndarray, lags: int) -> np.ndarray:
     s = (psi ** 2).sum(axis=0)
     for lag in range(1, lags + 1):
         s = s + 2 * (1 - lag / (lags + 1)) * (psi[lag:] * psi[:-lag]).sum(axis=0)
-    t = b / (np.sqrt(s) / sxx)
-    return 2 * norm.sf(np.abs(t))
+    return b / (np.sqrt(s) / sxx)
+
+
+def hac_slope_p(Z: np.ndarray, y: np.ndarray, lags: int) -> np.ndarray:
+    """Two-sided p-value for hac_slope_t (normal approximation, as statsmodels uses)."""
+    return 2 * norm.sf(np.abs(hac_slope_t(Z, y, lags)))
+
+
+def critical_t(p: float) -> float:
+    """|t| above this value means p < `p`. Comparing t-stats (not p-values) keeps Python
+    and the browser exactly in step, since the browser has no exact normal CDF."""
+    return round(float(norm.isf(p / 2)), 6)  # rounded the same way data.json stores it
 
 
 # ---------- weights ----------
@@ -158,7 +167,8 @@ def walk_forward(X: pd.DataFrame, px_m: pd.Series, cash_rate_m: pd.Series | None
                 continue
             Ztr, ytr = Zv[known], yv[known]
             if select_p is not None:
-                used = [int(j) for j in np.flatnonzero(hac_slope_p(Ztr, ytr, max(horizon, 1)) < select_p)]
+                tcrit = critical_t(select_p)
+                used = [int(j) for j in np.flatnonzero(np.abs(hac_slope_t(Ztr, ytr, max(horizon, 1))) > tcrit)]
             beta = np.zeros(k)
             if used:
                 b0, beta[used] = _ridge(Ztr[:, used], ytr, alpha)
