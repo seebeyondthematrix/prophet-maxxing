@@ -1,7 +1,7 @@
 // ============================================================================
 // "How it all fits together": a live flow diagram of the model, drawn as SVG.
 //
-// Reads left to right, one row per economic input:
+// Reads left to right, one row per theme of economic inputs (hover a row for each input):
 //   source -> measurement -> how unusual today -> luck test -> weight -> push
 //   -> add up -> forecast -> answer
 // and underneath, the learning loop that sets the weights and the range:
@@ -30,12 +30,30 @@
       (active ? `<path class="edge flow" d="${d}" stroke="#fff" stroke-width="${Math.max(1, width * 0.45).toFixed(2)}" opacity=".55"/>` : "");
   }
 
+  // Inputs are grouped into themes (one row each) so 37 inputs stay readable;
+  // hovering a row lists every input in it with its own numbers.
+  function groupRows(m) {
+    const order = [], by = new Map();
+    m.inputs.forEach((it) => {
+      const k = it.theme || "Other";
+      if (!by.has(k)) { by.set(k, []); order.push(k); }
+      by.get(k).push(it);
+    });
+    const rank = (k) => { const i = (m.themeOrder || []).indexOf(k); return i < 0 ? 99 : i; };
+    return order.sort((a, b) => rank(a) - rank(b)).map((k) => {
+      const list = by.get(k), used = list.filter((i) => i.used);
+      const push = used.reduce((t, i) => t + (ok(i.contrib) ? i.contrib : 0), 0);
+      const srcs = [...new Set(list.map((i) => i.source))];
+      return { name: k, list, used, push, srcs };
+    });
+  }
+
   function render(host, m, onNav) {
-    const n = m.inputs.length, rowH = 32, y0 = 80, W = 1240;
+    const G = groupRows(m), n = G.length, rowH = 40, y0 = 80, W = 1240;
     const rowsBottom = y0 + n * rowH;
-    const yMid = y0 + (n * rowH) / 2 - rowH / 2 + 8;
-    const bandY = rowsBottom + 46, H = bandY + 150;
-    const xS = 800, maxC = Math.max(0.05, ...m.inputs.filter((i) => i.used).map((i) => Math.abs(i.contrib || 0)));
+    const yMid = Math.max(y0 + 150, y0 + (n * rowH) / 2 - rowH / 2 + 10);
+    const bandY = Math.max(rowsBottom, yMid + 90) + 46, H = bandY + 150;
+    const xS = 800, maxC = Math.max(0.05, ...G.map((g) => Math.abs(g.push)));
     const out = [];
 
     out.push(`<defs><filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.5" result="b"/>
@@ -43,42 +61,44 @@
       <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${VI}"/></marker></defs>`);
 
     // column headings (click to jump to the step that explains each one)
-    const heads = [[10, "", "Source", "sources"], [80, "Step 2", "Measurement", "inputs"], [330, "Step 3", "How unusual", "unusual"],
-      [462, "Step 4", "Luck test", "links"], [552, "Step 5", "Weight → push", "weights"], [xS - 26, "", "Add up", "weights"], [872, "Step 6", "Forecast", "forecast"], [1060, "", "Answer", "forecast"]];
+    const heads = [[10, "", "Source", "sources"], [92, "Step 2", "Theme · inputs", "inputs"], [330, "Step 3", "How unusual", "unusual"],
+      [462, "Step 4", "Luck test", "links"], [570, "Step 5", "Combined push", "weights"], [xS - 26, "", "Add up", "weights"], [872, "Step 6", "Forecast", "forecast"], [1060, "", "Answer", "forecast"]];
     heads.forEach(([x, stp, t, nav]) => out.push(`<g data-nav="${nav}" data-tip="Jump to the step that explains this" style="cursor:pointer">
       ${stp ? `<text class="hd" x="${x}" y="30" style="fill:#3FE6FF">${esc(stp)}</text>` : ""}<text class="hd" x="${x}" y="46">${esc(t)}</text></g>`));
     out.push(`<line x1="10" x2="${W - 10}" y1="58" y2="58" stroke="rgba(148,178,220,.14)"/>`);
 
-    // one row per input
-    m.inputs.forEach((it, i) => {
-      const y = y0 + i * rowH, cy = y + 10;
-      const zc = Math.max(-3, Math.min(3, it.z ?? 0)), zx = 380 + zc * (50 / 3);
-      const used = it.used;
-      const why = used
-        ? `<b>${esc(it.name)}</b><br>Today it is ${sg(it.z, 1)} typical swings from normal. Weight ${sg(it.weight, 2)} → pushes the forecast ${sg(it.contrib, 2)} points.`
-        : m.mode === "sel"
-          ? `<b>${esc(it.name)}</b><br>Failed the luck test (p = ${ok(it.p) ? it.p.toFixed(3) : "—"}; needs below ${m.selectP}), so the model ignores it.`
-          : `<b>${esc(it.name)}</b><br>Weight set to zero.`;
-      out.push(`<g class="row${used ? "" : " off"}" data-tip="${esc(why)}">`);
-      out.push(`<rect x="10" y="${cy - 9}" width="58" height="18" rx="9" class="pill"/><text class="pill-t" x="39" y="${cy + 4}" text-anchor="middle">${esc(it.source)}</text>`);
-      out.push(`<text class="nm" x="80" y="${cy + 5}">${esc(it.name.length > 30 ? it.name.slice(0, 29) + "…" : it.name)}</text>`);
+    // one row per theme
+    G.forEach((g, i) => {
+      const y = y0 + i * rowH, cy = y + 12, on = g.used.length > 0;
+      const lines = g.list.map((it) => it.used
+        ? `<span style="color:#3FE6FF">✓</span> ${esc(it.name)}: ${sg(it.z, 1)} swings from normal × weight ${sg(it.weight, 2)} = <b>${sg(it.contrib, 2)}</b>`
+        : `<span style="color:#8591A8">✕</span> ${esc(it.name)}: ${m.mode === "sel" ? `failed the luck test (p ${ok(it.p) ? it.p.toFixed(2) : "—"})` : "weight zero"}`).join("<br>");
+      const tipTxt = `<b>${esc(g.name)}</b> · ${g.used.length} of ${g.list.length} in use · combined push ${sg(g.push, 2)} points<br>${lines}`;
+      out.push(`<g class="row${on ? "" : " off"}" data-tip="${esc(tipTxt)}">`);
+      out.push(`<rect x="0" y="${y - 6}" width="${xS - 40}" height="${rowH - 4}" fill="transparent"/>`);
+      const src = g.srcs.length > 1 ? `${g.srcs[0]} +${g.srcs.length - 1}` : g.srcs[0];
+      out.push(`<rect x="10" y="${cy - 9}" width="70" height="18" rx="9" class="pill"/><text class="pill-t" x="45" y="${cy + 4}" text-anchor="middle">${esc(src)}</text>`);
+      out.push(`<text class="nm" x="92" y="${cy + 1}">${esc(g.name)}</text>`);
+      out.push(`<text x="92" y="${cy + 16}" style="font-size:11px">${g.list.length} input${g.list.length === 1 ? "" : "s"}${on ? ` · ${g.used.length} in use` : ""}</text>`);
+      // every input as a dot on the "how unusual" track
       out.push(`<line class="trk" x1="330" x2="430" y1="${cy}" y2="${cy}"/><line x1="380" x2="380" y1="${cy - 6}" y2="${cy + 6}" stroke="rgba(148,178,220,.4)"/>`);
-      if (ok(it.z)) out.push(`<circle cx="${zx.toFixed(1)}" cy="${cy}" r="5.5" fill="${used ? CY : "#0c1120"}" stroke="${used ? "#05070d" : "#8591A8"}" stroke-width="1.6"/>`);
-      // luck-test gate
-      if (m.mode === "sel" || !used) {
-        out.push(`<circle cx="478" cy="${cy}" r="10" fill="${used ? "rgba(63,230,255,.16)" : "rgba(255,255,255,.04)"}" stroke="${used ? CY : "rgba(148,178,220,.35)"}"/>`);
-        out.push(`<text x="478" y="${cy + 4.5}" text-anchor="middle" style="font-size:12px;font-weight:700;fill:${used ? CY : "#8591A8"}">${used ? "✓" : "✕"}</text>`);
-        out.push(`<text x="494" y="${cy + 4}" style="font-size:11px">${ok(it.p) ? "p " + it.p.toFixed(2) : ""}</text>`);
+      g.list.forEach((it) => {
+        if (!ok(it.z)) return;
+        const zx = 380 + Math.max(-3, Math.min(3, it.z)) * (50 / 3);
+        out.push(`<circle cx="${zx.toFixed(1)}" cy="${cy}" r="4.5" fill="${it.used ? CY : "#0c1120"}" stroke="${it.used ? "#05070d" : "#8591A8"}" stroke-width="1.4" opacity=".95"/>`);
+      });
+      // luck-test tally
+      if (m.mode === "sel") {
+        out.push(`<text x="462" y="${cy + 4}" style="font-size:12.5px;font-variant-numeric:tabular-nums"><tspan style="fill:${on ? CY : "#8591A8"};font-weight:700">✓ ${g.used.length}</tspan><tspan dx="10" style="fill:#8591A8">✕ ${g.list.length - g.used.length}</tspan></text>`);
       } else {
-        out.push(`<text x="478" y="${cy + 4}" text-anchor="middle" style="font-size:11px">all in</text>`);
+        out.push(`<text x="462" y="${cy + 4}" style="font-size:11px">${m.mode === "manual" ? "your weights" : "all in, shrunk"}</text>`);
       }
-      if (used) {
-        const c = it.contrib || 0, col = c >= 0 ? CY : GO, w = 1.2 + 6 * Math.abs(c) / maxC;
-        out.push(`<text x="552" y="${cy + 4}" style="font-variant-numeric:tabular-nums;fill:${col}">×${sg(it.weight, 2)}</text>`);
-        out.push(`<text x="612" y="${cy + 4}" style="font-variant-numeric:tabular-nums;fill:#EAF0F8">= ${sg(c, 2)}</text>`);
+      if (on) {
+        const col = g.push >= 0 ? CY : GO, w = 1.2 + 7 * Math.abs(g.push) / maxC;
+        out.push(`<text x="570" y="${cy + 4}" style="font-variant-numeric:tabular-nums;fill:${col};font-weight:600">${sg(g.push, 2)} pts</text>`);
         out.push(edge(`M672 ${cy} C 730 ${cy}, 730 ${yMid}, ${xS - 32} ${yMid}`, col, w, true));
       } else {
-        out.push(`<text x="552" y="${cy + 4}">left out</text>`);
+        out.push(`<text x="570" y="${cy + 4}">left out</text>`);
       }
       out.push(`</g>`);
     });

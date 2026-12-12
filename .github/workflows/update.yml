@@ -8,7 +8,10 @@ on:
         required: false
         default: ""
   schedule:
-    - cron: "0 13 * * 1-5"   # weekdays 13:00 UTC
+    # 8 AM New York time on weekdays. GitHub schedules in UTC only, so there are two entries
+    # (8 AM EDT = 12:00 UTC, 8 AM EST = 13:00 UTC) and the "gate" job keeps the right one.
+    - cron: "0 12 * * 1-5"
+    - cron: "0 13 * * 1-5"
   push:
     branches: [main]
 
@@ -22,7 +25,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.t.outputs.go }}
+    steps:
+      - id: t
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          off=$(TZ=America/New_York date +%z)   # -0400 in summer (EDT), -0500 in winter (EST)
+          go=true
+          if [ "$EVENT" = "schedule" ]; then
+            if [ "$CRON" = "0 12 * * 1-5" ] && [ "$off" != "-0400" ]; then go=false; fi
+            if [ "$CRON" = "0 13 * * 1-5" ] && [ "$off" != "-0500" ]; then go=false; fi
+          fi
+          echo "New York offset $off, schedule '$CRON', run: $go"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

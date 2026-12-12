@@ -283,6 +283,15 @@
     c /= n;
     return { sdAt: (g) => Math.sqrt(c * Math.exp(a + b * Math.log(g))), slope: b / 2 };
   }
+  // Student-t version of a normal quantile z with nu degrees of freedom (Cornish-Fisher expansion).
+  // Past misses over h months overlap, so n misses hold only about n/h independent ones; with few of
+  // them the range must be a little wider (most noticeable at 12 months).
+  function tQuant(z, nu) {
+    const z2 = z * z;
+    return z + (z2 * z + z) / (4 * nu) + (5 * z2 * z2 * z + 16 * z2 * z + 3 * z) / (96 * nu * nu)
+      + (3 * z2 * z2 * z2 * z + 19 * z2 * z2 * z + 17 * z2 * z - 15 * z) / (384 * nu * nu * nu);
+  }
+  const zFor = (z, n, h) => tQuant(z, Math.max(n / Math.max(h, 1) - 1, 3));
   function stressRange(bt, gauge, h, minKnown = 36) {
     const rows = bt.rows.filter((r) => ok(r.actual) && ok(gauge?.[r.t]) && gauge[r.t] > 0);
     const hist = []; // per month: { t, pred, actual, sdS, sdF, s80, f80 } for charting
@@ -295,7 +304,8 @@
       const sdS = missModel(E, Gl).sdAt(gauge[r.t]);
       const sdF = Math.sqrt(E.reduce((s, e) => s + e * e, 0) / E.length);
       const a = r.actual, inB = ([lo, hi]) => a >= lo && a <= hi, wid = ([lo, hi]) => hi - lo;
-      const bS = band(r.pred, sdS, Z80), bF = band(r.pred, sdF, Z80), cS = band(r.pred, sdS, Z50), cF = band(r.pred, sdF, Z50);
+      const z8 = zFor(Z80, E.length, h), z5 = zFor(Z50, E.length, h);
+      const bS = band(r.pred, sdS, z8), bF = band(r.pred, sdF, z8), cS = band(r.pred, sdS, z5), cF = band(r.pred, sdF, z5);
       tally.inS += inB(bS); tally.inF += inB(bF); tally.in50S += inB(cS); tally.in50F += inB(cF);
       tally.wS += wid(bS); tally.wF += wid(bF); tally.w50S += wid(cS); tally.w50F += wid(cF);
       scored++;
@@ -310,10 +320,11 @@
     }
     const k = (v) => (scored ? v / scored : NaN);
     return { sdNow, gaugeNow: t >= 0 ? gauge[t] : NaN, slope, scored, band: hist, Z80, Z50,
+      z80Now: zFor(Z80, rows.length, h), z50Now: zFor(Z50, rows.length, h), nEff: rows.length / Math.max(h, 1),
       stress: { coverage: k(tally.inS), avgWidth: k(tally.wS), coverage50: k(tally.in50S), avgWidth50: k(tally.w50S) },
       fixed: { coverage: k(tally.inF), avgWidth: k(tally.wF), coverage50: k(tally.in50F), avgWidth50: k(tally.w50F) } };
   }
 
-  const api = { momentum, realVol, fitFull, compare, stressRange, Z50, band, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  const api = { momentum, realVol, fitFull, compare, stressRange, Z50, band, tQuant, zFor, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

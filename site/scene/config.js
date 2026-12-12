@@ -68,6 +68,7 @@ window.SCENE_CONFIG = {
   ],
 
   // How far (fraction of screen width) to push the focal point away from the text.
+  burstAt: 0.94,     // story value where "Sources" begins: the core's explosion of light (Burst.js)
   focalShift: 0.2,
   // Idle shimmer frame rate when not scrolling (0 = render only while scrolling).
   idleFps: { high: 24, medium: 15, low: 8 },

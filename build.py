@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from quant import data
-from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTER_SERIES, TRANSFORMS,
+from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTER_SERIES, THEMES, TRANSFORMS,
                            WEATHER_SERIES, custom_series)
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
@@ -209,6 +209,7 @@ def main(refresh: bool = True) -> dict:
 
     out = {
         "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "built_at_iso": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "analysis_start": start.strftime("%Y-%m"),
         "ridge_alpha": cfg["ridge_alpha"], "select_p": select_p, "select_t": critical_t(select_p), "horizons": cfg["horizons"],
         "months": [m.strftime("%Y-%m") for m in months],
@@ -217,6 +218,7 @@ def main(refresh: bool = True) -> dict:
         "cash_rate": _aligned(cash_m.reindex(months).ffill(), months),
         "series": series_meta, "targets": targets, "groups": GROUPS,
         "glossary": HELP, "errors": errors,
+        "themes": [[n, d, [c for c in ids if c in X.columns]] for n, d, ids in THEMES],
     }
     (SITE / "data.json").write_text(json.dumps(_clean(out), separators=(",", ":")))
 

@@ -1,6 +1,7 @@
 # Econ vs. markets
 
-A web page that tests whether economic data (inflation, jobs, rates, growth, sentiment, weather)
+A web page that tests whether 37 economic measurements (inflation, jobs, rates, growth, credit, market stress,
+news sentiment, weather)
 has historically lined up with future returns of an index, a sector, a bond or commodity fund, or a single stock.
 It shows where every number comes from, fits weights from history (and lets you set your
 own), runs an honest backtest, and gives a forecast with a range. A Variable Lab tests whether
@@ -11,7 +12,9 @@ away as the next one rises in, over a 3D scene (a plug charging a quantum core t
 real price history). The scene is decoration only: it loads after the content, draws only while
 something moves, and lowers its own quality on slow devices.
 
-Everything is free: FRED (no key needed), NOAA weather, Yahoo Finance prices, GitHub Actions and GitHub Pages.
+Everything is free: FRED (no key needed), the San Francisco Fed's news sentiment index, NOAA weather, Yahoo Finance
+prices, GitHub Actions and GitHub Pages. Today's estimate is always shown at the top right, and updates live as
+you change weights, toggles or Lab variables. All times are shown in New York time.
 The site is public to anyone who has the link.
 
 ## Open it
@@ -24,7 +27,8 @@ Add `#AAPL/6` to the address to open a specific ticker and horizon.
 
 - **On demand:** the "Refresh now (Run workflow)" link at the top of the page, or the repo's
   **Actions** tab, then **Update data and site**, then **Run workflow**. It takes about 3 minutes.
-- **Automatically:** weekdays at 13:00 UTC, and whenever code is pushed to `main`.
+- **Automatically:** weekdays at 8 AM New York time (the workflow has two UTC schedules and a small gate that
+  keeps the right one for daylight saving), and whenever code is pushed to `main`.
 
 Each run downloads fresh data, runs the tests, recomputes everything and republishes the page.
 
@@ -62,31 +66,45 @@ directly. Details (tables, sliders, full lists) open in a side panel so the page
 | --- | --- |
 | Intro | The question, and today's answer with its ranges. |
 | 1 · The question | What a return is, with the price chart and forecast cone. |
-| 2 · The ingredients | The 11 economic inputs, grouped by theme, and why publication delays matter. |
+| 2 · The ingredients | The 37 economic inputs in 9 themes, and why publication delays matter. |
 | 3 · One common scale | How unusual each input is today (z-scores). |
 | 4 · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
 | 5 · Weighing the evidence | Weights and what's pushing today's forecast. Panel: set your own weights. |
 | 6 · The answer | Best guess, middle-half and 8-in-10 ranges, chance of a gain, and why ranges are wide. |
 | 7 · The honest test | The walk-forward replay, growth of $1. Panel: full scorecard and month-by-month decisions. |
 | 8 · How sure can we be? | How the range comes from past misses, and the stress-aware range. |
-| 9 · Variable Lab | Whether 18 extra variables tighten the range. Panel: switch them into the model. |
+| 9 · Variable Lab | Extra variables with shorter histories, and the ticker's own price trend. Panel: switch them into the model. |
 | The big picture | An interactive diagram of the whole flow, from sources to answer, reflecting every toggle. |
 | Sources | Where every number comes from. Panel: every series, file and publication delay. |
 
-## Variable Lab and the stress-aware range
+## What's in the model, and how the range was tightened
 
 The forecast range comes from how wrong the model was in the walk-forward backtest, so a variable only
-"tightens the range" if it makes those honest misses smaller. Each candidate (VIX, credit spreads,
-financial conditions, rates, oil, the dollar, housing, job openings, M2, lending standards, price momentum
-and volatility) is added to the standard inputs on its own and the backtest is rerun; the Lab shows the
-change in range width, return per year and hit rate on the same months. Expect most changes to be tiny.
+"tightens the range" if it makes those honest misses smaller. In December 2026 every candidate was tested that
+way across all 122 tickers × 4 horizons (35 candidates, chosen on months before 2015 and checked on 2015
+onward):
+
+- No single variable helped much on its own: the best narrowed the range by about 1%, and most widened it.
+- What did help was **stronger shrinkage** (`ridge_alpha` from 0.1 to 20): forecasts stay near the long-run
+  average unless the evidence is strong. With that, adding **every candidate with a full history since 2000**
+  (a rule, not a pick of winners) helped a little more. Result vs. the previous model, same months: about 2.5%
+  narrower at 3 months, 4–5% at 6 months, 1.5–3% at 12 months, with slightly better returns and hit rates.
+- **News sentiment** (San Francisco Fed, words in 24 newspapers' economics articles since 1980) is included; it
+  neither helps nor hurts the forecast so far. Two other inputs are also built from newspaper text (policy
+  uncertainty, market swings in the news). Per-company news sentiment needs a paid or keyed news service, or
+  years of collected headlines, before it can be tested honestly.
+
+So the model now has 37 inputs (`promoted` in `config.json`). The Variable Lab keeps the rest: series that start
+later (expected inflation, job openings, the dollar index, the weekly economic index) and the ticker's own
+price trend and volatility.
 
 The stress-aware range (on by default) reads the ticker's recent daily price swings (an exponentially
 weighted volatility, `quant/lab.py: bumpiness`) and learns, only from misses already known at each date,
-how much bigger misses get when that is high. Ranges are log-normal shaped, so they never go below −100%.
-Across all 122 tickers × 4 horizons it gave ranges about 9% narrower than a fixed range, still containing
-about 81% of outcomes (target 80%); the middle-half range contained 52% (target 50%).
-`tests/check_engine.js` fails CI if that calibration drifts.
+how much bigger misses get when that is high. Ranges are log-normal shaped, so they never go below −100%, and
+use Student-t multipliers based on how many independent past misses there are (overlapping 12-month windows
+hold only about one per year). Across all tickers and horizons it gives ranges about 8% narrower than a fixed
+range, still containing about 81% of outcomes (target 80%, and 79–83% at each horizon); the middle-half range
+contains 52% (target 50%). `tests/check_engine.js` fails CI if that calibration drifts.
 
 ## Only significant inputs
 
@@ -108,6 +126,7 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `scripts/add_tickers.py`: adds tickers to `config.json` (used by the workflow's "Tickers to add" box)
 - `quant/`: data download (FRED, NOAA, Yahoo) and pull log, transforms, statistics, plain-English glossary
 - `quant/lab.py`: scoring for Variable Lab candidates
+- `site/scene/Burst.js`: the explosion of light when the page reaches Sources
 - `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `diagram.js` for the flow diagram, `style.css`)
 - `site/scene/`: the 3D scene (Three.js). `config.js` holds the pages, chapters, story stages and camera path in one place; `progress.js` does the page flicking; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it
 - `tests/`: Python unit tests, and `check_engine.js`, which confirms the browser math matches Python

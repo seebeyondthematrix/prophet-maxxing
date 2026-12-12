@@ -61,6 +61,14 @@ function colOf(id) {
 }
 const Xcols = () => pool().map(colOf);
 const N = () => pool().length;
+// All times are shown in New York time (Eastern, EST or EDT as the season dictates).
+function etTime(v) {
+  if (!v) return "—";
+  const m = String(v).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?\s*(?:UTC|Z)?$/);
+  const d = m ? new Date(`${m[1]}T${m[2]}:00Z`) : new Date(v);
+  if (isNaN(d)) return String(v);
+  return d.toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) + " ET";
+}
 const median = (a) => { const s = a.filter(E.ok).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 
 // The fitted model: from Python when only the standard inputs are used, refit in the browser
@@ -103,23 +111,21 @@ function compute() {
   const sd = useStress ? stress.sdNow : fixedSd;
   const fc = E.forecast(X, fit.intercept, activeWeights(), sd);
   // ranges are log-normal shaped (a price can't fall more than 100%); see Engine.band
-  const [lo80, hi80] = E.band(fc.exp, sd, Z80), [lo50, hi50] = E.band(fc.exp, sd, Z50);
+  // few independent past misses (long horizons) -> slightly wider, Student-t style (Engine.zFor)
+  const z80 = E.ok(stress.z80Now) ? stress.z80Now : Z80, z50 = E.ok(stress.z50Now) ? stress.z50Now : Z50;
+  const [lo80, hi80] = E.band(fc.exp, sd, z80), [lo50, hi50] = E.band(fc.exp, sd, z50);
   const m = 1 + fc.exp / 100, s2 = Math.log(1 + (sd / 100) ** 2 / (m * m));
   const probUp = m > 0 && E.ok(s2) ? E.normCdf((Math.log(m) - s2 / 2) / Math.sqrt(s2)) : fc.probUp;
-  const [flo, fhi] = E.band(fc.exp, fixedSd, Z80);
-  Object.assign(fc, { sd, fixedSd, useStress, lo80, hi80, lo50, hi50, probUp, lo: lo80, hi: hi80, fixedWidth: fhi - flo });
+  const [flo, fhi] = E.band(fc.exp, fixedSd, z80);
+  Object.assign(fc, { sd, fixedSd, useStress, z80, lo80, hi80, lo50, hi50, probUp, lo: lo80, hi: hi80, fixedWidth: fhi - flo });
   const gMed = median(tg.gauge || []);
   return { btSel, btAll, btMine, btBase, bt, fc, stress, gMed };
 }
 
-// themes for the ingredients page
-const THEMES = [
-  ["Prices", "how fast things are getting more expensive", ["CPIAUCSL", "PCEPILFE"]],
-  ["Jobs", "how easy it is to find and keep work", ["PAYEMS", "UNRATE", "ICSA"]],
-  ["Interest rates", "what borrowing costs, short and long term", ["FEDFUNDS", "T10Y2Y"]],
-  ["Growth and mood", "how much the economy produces, and how people feel about it", ["GDPC1", "UMCSENT"]],
-  ["Weather", "how unusual U.S. temperature and rain are for the time of year", ["US_TEMP", "US_RAIN"]],
-];
+// themes (from data.json, set in quant/catalog.py)
+const themes = () => D.themes || [];
+const themeOf = (c) => themes().find(([, , l]) => l.includes(c))?.[0] || (D.X[c] ? "Other" : "Added in the Lab");
+const CAP = 12;   // most rows a chart on a page shows; the side panels show everything
 const gaugeWord = (r) => (r < 0.85 ? "calmer than usual" : r > 1.18 ? "stormier than usual" : "about as bumpy as usual");
 
 // ---------- page shell ----------
@@ -193,17 +199,17 @@ function drawHero() {
 // ---------- 2 · ingredients ----------
 PAGE.inputs = () => {
   const ids = pool(), seen = new Set();
-  const groups = THEMES.map(([g, d, list]) => [g, d, list.filter((c) => ids.includes(c))]).filter(([, , l]) => l.length);
+  const groups = themes().map(([g, d, list]) => [g, d, list.filter((c) => ids.includes(c))]).filter(([, , l]) => l.length);
   groups.forEach(([, , l]) => l.forEach((c) => seen.add(c)));
   const other = ids.filter((c) => !seen.has(c) && D.X[c]), lab = ids.filter((c) => !D.X[c]);
   if (other.length) groups.push(["Other", "extra series added in config.json", other]);
   if (lab.length) groups.push(["Added in the Lab", "your extra variables (step 9)", lab]);
   page("inputs", `${stepL(2, "The ingredients")}
     <h2 class="title" id="h-inputs">What goes in?</h2>
-    <p class="lede">${N()} economic measurements, all free and public. Each one is a reading on a different part of the economy:</p>
-    <div class="inlist">${groups.map(([g, d, l]) => `<div class="g">${esc(g)}</div><div class="n" style="grid-column:1/-1;white-space:normal;font-weight:500;color:var(--ink2)"><span style="color:var(--ink3)">${esc(d)}:</span>
-      ${l.map((c) => `<b style="color:var(--ink)" title="${esc(meta(c)?.plain || "")}">${esc(nameOf(c))}</b>`).join(", ")}</div>`).join("")}</div>
-    <p>One catch: many numbers come out weeks late. The model only uses what had actually been <b>published</b> by each date, just like someone living through it.</p>
+    <p class="lede">${N()} measurements of the economy, all free and public, in ${groups.length} themes. Hover a name for what it measures.</p>
+    <div class="themes">${groups.map(([g, d, l]) => `<div class="th"><div class="tn">${esc(g)} <span>${l.length}</span></div><div class="td">${esc(d)}</div>
+      <div class="tl">${l.map((c) => `<span title="${esc(meta(c)?.plain || "")}">${esc(nameOf(c))}</span>`).join("")}</div></div>`).join("")}</div>
+    <p>Three come from <b>reading the news</b>: computers count positive, negative and worried words in thousands of newspaper articles. Many numbers come out weeks late, so the model only uses what had actually been <b>published</b> by each date.</p>
     ${why("a forecast can only be as good as its ingredients, and using numbers before they were public would be cheating.")}
     ${more("sources", "Where each number comes from")}`);
 };
@@ -217,13 +223,15 @@ PAGE.unusual = () => {
     <p class="lede">Unemployment is a percent; jobless claims are a count in the hundreds of thousands. To compare them, we ask the same question of each: <b>how far is today's reading from its own normal?</b></p>
     <p>0 means normal. +1 means one typical swing above normal. Beyond ±2 happens only about 1 month in 20. Statisticians call this a z-score ${tip("zscore")}.</p>
     <div class="fig tall" id="ecoFig"></div>
+    ${ids.length > CAP ? `<p class="note">Showing the ${CAP} most unusual of ${ids.length}. All of them are in the history panel.</p>` : ""}
     ${top ? `<p class="take">Most unusual right now: <b>${esc(nameOf(top.c))}</b>, ${fmt(Math.abs(top.z), 1)} typical swings ${top.z > 0 ? "above" : "below"} normal.</p>` : ""}
     ${more("history", "See each input's history")}`);
   draws.unusual = () => drawEco("ecoFig");
 };
 function drawEco(id) {
   const fc = R.fc, ids = pool();
-  const items = ids.map((c, j) => ({ c, z: fc.z[j], used: inModel(c), last: latestOf(c) })).filter((i) => E.ok(i.z)).sort((a, b) => a.z - b.z);
+  const all = ids.map((c, j) => ({ c, z: fc.z[j], used: inModel(c), last: latestOf(c) })).filter((i) => E.ok(i.z));
+  const items = (id === "ecoFig" ? all.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, CAP) : all).sort((a, b) => a.z - b.z);
   const mk = (used) => {
     const s = items.filter((i) => i.used === used);
     return { x: s.map((i) => i.z), y: s.map((i) => nameOf(i.c)), mode: "markers", name: used ? "Used by the model" : "Left out",
@@ -247,10 +255,11 @@ PAGE.links = () => {
     <p class="lede">For each input we look back over about ${yrs} years: when it was high, did ${esc(S.target)} do better or worse over the following ${hz()}? The strength of that pattern is the <b>correlation</b>, from −1 to +1 ${tip("correlation")}.</p>
     <p>Patterns show up by luck all the time, so each gets a <b>luck test</b>: if there were no real connection, how often would a pattern this strong appear anyway? Less than 5% of the time (p below ${D.select_p}) counts as a pass ${tip("p_value")}.</p>
     <div class="fig" id="corrFig"></div>
+    ${n > CAP ? `<p class="note">Showing the ${CAP} strongest patterns of ${n}.</p>` : ""}
     <p class="take">${pass.length} of ${n} pass for ${esc(S.target)}, ${hz()} ahead${pass.length ? ": " + pass.map((c) => esc(nameOf(c))).join(", ") : ""}. With ${n} tries, about ${Math.max(1, Math.round(n * 0.05))} could pass by pure luck, so treat a pass as a hint, not proof.</p>
     ${more("stability", "Do the patterns hold up over time?")}`);
   draws.links = () => {
-    const r = rows.slice().sort((a, b) => a.correlation - b.correlation);
+    const r = rows.slice().sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation)).slice(0, CAP).sort((a, b) => a.correlation - b.correlation);
     plot("corrFig", [{ type: "bar", orientation: "h", x: r.map((x) => x.correlation), y: r.map((x) => nameOf(x.series)),
       marker: { color: r.map((x) => `rgba(${x.correlation >= 0 ? "15,168,196" : "201,140,24"},${x.p_value < D.select_p ? 1 : 0.3})`) },
       customdata: r.map((x) => [fmt(x.p_value, 3), x.p_value < D.select_p ? "passes the luck test" : "could easily be luck"]),
@@ -266,6 +275,7 @@ PAGE.weights = () => {
     <h2 class="title" id="h-weights">Turning signals into one number</h2>
     <p class="lede">Each input in the model gets a <b>weight</b>: how many percentage points it adds to (or takes away from) the forecast when it is one typical swing above normal. The weights are learned from history ${tip("weight")}.</p>
     <p class="formula">forecast = <i>starting point</i> + the sum of ( <i>weight</i> × <i>how unusual today</i> )</p>
+    <p>With ${N()} inputs, some past patterns are bound to be coincidence. So every weight is deliberately <b>shrunk toward zero</b>: the forecast stays near the long-run average unless the evidence is strong ${tip("ridge")}. In honest replays this made the misses smaller.</p>
     <div class="row">${modeSeg()} ${tip("selection")}</div>
     <div class="fig short" id="pushFig"></div>
     <p class="take">${S.manualOn ? "Using your own weights. " : ""}Starting point (everything normal): <b>${sgn(fit.intercept)}</b>. Today's readings add <b>${sgn(push, 1, " points")}</b>, giving <b>${sgn(fc.exp)}</b>.</p>
@@ -278,10 +288,15 @@ function drawPush(id) {
   const el = document.getElementById(id); if (!el) return;
   if (!items.length) { Plotly.purge(el); el.innerHTML = `<p class="empty">No input is in the model right now, so the forecast is simply the long-run average.</p>`; return; }
   el.innerHTML = "";
-  plot(id, [{ type: "bar", orientation: "h", x: items.map((i) => i.v), y: items.map((i) => nameOf(i.c)),
+  if (id === "pushFig" && items.length > CAP) {
+    const rest = items.slice(0, items.length - CAP + 1), sum = rest.reduce((t, i) => t + i.v, 0);
+    items.splice(0, rest.length, { c: null, name: `${rest.length} smaller pushes, combined`, v: sum, z: NaN, w: NaN });
+    items.sort((a, b) => Math.abs(a.v) - Math.abs(b.v));
+  }
+  plot(id, [{ type: "bar", orientation: "h", x: items.map((i) => i.v), y: items.map((i) => i.name || nameOf(i.c)),
     marker: { color: items.map((i) => (i.v >= 0 ? C.up : C.down)) },
-    customdata: items.map((i) => [i.v >= 0 ? "raises" : "lowers", Math.abs(i.v).toFixed(2), sgn(i.z, 1, ""), sgn(i.w, 2, "")]),
-    hovertemplate: "%{y}<br>weight %{customdata[3]} × how unusual %{customdata[2]}<br>%{customdata[0]} the forecast by %{customdata[1]} points<extra></extra>" }],
+    customdata: items.map((i) => [i.v >= 0 ? "raises" : "lowers", Math.abs(i.v).toFixed(2), i.c ? `weight ${sgn(i.w, 2, "")} × how unusual ${sgn(i.z, 1, "")}` : "all the inputs not shown, added together"]),
+    hovertemplate: "%{y}<br>%{customdata[2]}<br>%{customdata[0]} the forecast by %{customdata[1]} points<extra></extra>" }],
   { margin: { t: 4, r: 14, b: 34, l: 8 }, bargap: 0.35, xaxis: { title: "Points added to today's forecast (cyan raises, gold lowers)", zeroline: true, zerolinewidth: 1.5 }, yaxis: { showgrid: false } });
 }
 
@@ -345,10 +360,10 @@ PAGE.test = () => {
 // ---------- 8 · the range ----------
 PAGE.range = () => {
   const s = R.stress, fc = R.fc, ratio = s.gaugeNow / R.gMed;
-  const wS = (([a, b]) => b - a)(E.band(fc.exp, s.sdNow, Z80)), wF = fc.fixedWidth;
+  const wS = (([a, b]) => b - a)(E.band(fc.exp, s.sdNow, fc.z80)), wF = fc.fixedWidth;
   page("range", `${stepL(8, "How sure can we be?")}
     <h2 class="title" id="h-range">Making the range honest, and tighter</h2>
-    <p class="lede">Every replayed forecast missed by something. Line up those misses and you get the range: 8 in 10 of them were smaller than about <b>${fmt(Z80 * fc.fixedSd, 0)} points</b> either way.</p>
+    <p class="lede">Every replayed forecast missed by something. Line up those misses and you get the range: 8 in 10 of them were smaller than about <b>${fmt(fc.z80 * fc.fixedSd, 0)} points</b> either way.</p>
     <p>To tighten it we use one reliable pattern: <b>misses are bigger when prices have been jumpy lately</b>. So the range reads the last few weeks of daily price swings: wider in stormy stretches, narrower in calm ones ${tip("stress")}.</p>
     ${s.scored ? `<div class="fig short" id="bandFig"></div>
       <div class="stats" style="align-items:center">
@@ -357,7 +372,7 @@ PAGE.range = () => {
         ${stressTg("Use it")}</div>
       ${E.ok(ratio) ? `<p class="take">Right now ${esc(S.target)} is ${gaugeWord(ratio)} (${fmt(s.gaugeNow, 0)}% a year vs a typical ${fmt(R.gMed, 0)}%), so today's range is ${fmt(wS, 0)} points wide instead of ${fmt(wF, 0)}.</p>` : ""}`
       : `<p class="empty">Not enough replay history for ${esc(S.target)} to judge this yet.</p>`}
-    <p class="why">Across all ${D.targets.length} tickers: about 9% narrower on average, still containing 8 in 10 results. That's close to the limit, because over a few months returns are mostly noise.</p>`);
+    <p class="why">Across all ${D.targets.length} tickers: about 8% narrower than a fixed range on average, still containing 8 in 10 results. That's close to the limit, because over a few months returns are mostly noise.</p>`);
   draws.range = s.scored ? () => {
     const b = s.band, x = b.map((r) => D.months[r.t]);
     plot("bandFig", [
@@ -388,7 +403,7 @@ PAGE.lab = () => {
   }
   page("lab", `${stepL(9, "Variable Lab")}
     <h2 class="title" id="h-lab">Could more data tighten it further?</h2>
-    <p class="lede">There are two ways to narrow the range: make the guess itself better, or better predict how bumpy the ride will be (step 8). The Lab tests the first: <b>${LAB ? LAB.candidates.length : 18} extra measurements</b>, each added to the model and put through the same honest replay.</p>
+    <p class="lede">Every measurement with a full history back to 2000 is already in the model (that's why there are ${D.inputs.length}). The Lab holds <b>${LAB ? LAB.candidates.length : 6} more</b> that start later or come from the ticker's own price, each added on its own and put through the same honest replay.</p>
     ${LAB ? (rows.length ? `<div class="fig tall" id="labFig"></div>
       <p class="take">${best && best.dw < -0.05 ? `Best here: <b>${esc(best.c.name)}</b>, ${fmt(-best.dw, 1)} points narrower (${fmt((-best.dw / best.v.w0) * 100, 0)}%). ` : "None of them tightens the range here. "}Most bars are tiny: extra variables rarely help, and reading recent bumpiness (step 8) did more than any of them.</p>`
       : `<p class="empty">No Lab results for ${esc(S.target)} yet (it may be too new for a fair test).</p>`) : `<p class="empty">Loading the Lab…</p>`}
@@ -408,7 +423,7 @@ PAGE.lab = () => {
 PAGE.diagram = () => {
   page("diagram", `<p class="step">The big picture</p>
     <h2 class="title" id="h-diagram">How it all fits together</h2>
-    <p class="lede" style="max-width:none">Follow the data from left to right. Lines light up for the inputs the model is using right now, and thicker lines push harder. Hover or tap anything for an explanation; click a heading to jump to its step.</p>
+    <p class="lede" style="max-width:none">Follow the data from left to right. Each row is a theme of inputs; it lights up when the model is using any of them, and thicker lines push harder. Hover or tap anything for an explanation; click a heading to jump to its step.</p>
     <div class="row">${modeSeg()} ${stressTg()}
       <span class="legend"><span><i style="background:#3FE6FF"></i>raises the forecast</span><span><i style="background:#E8B65A"></i>lowers it</span><span><i style="background:#9475EE"></i>learned from history</span></span></div>
     <div class="dg-wrap" id="dgHost"></div>`);
@@ -416,22 +431,25 @@ PAGE.diagram = () => {
     const ids = pool(), w = activeWeights(), fc = R.fc, s = R.stress;
     DG.render($("#dgHost"), {
       ticker: S.target, h: S.h, mode: S.manualOn ? "manual" : S.mode, selectP: D.select_p, stressOn: fc.useStress,
-      inputs: ids.map((c, j) => ({ id: c, name: nameOf(c), source: D.X[c] ? (meta(c)?.source || "FRED") : "LAB", z: fc.z[j], used: inModel(c), p: pOf(c), weight: w[j], contrib: fc.contrib[j] })),
+      themeOrder: themes().map(([t]) => t).concat(["Other", "Added in the Lab"]),
+      inputs: ids.map((c, j) => ({ id: c, name: nameOf(c), theme: themeOf(c), source: D.X[c] ? (meta(c)?.source || "FRED") : "LAB", z: fc.z[j], used: inModel(c), p: pOf(c), weight: w[j], contrib: fc.contrib[j] })),
       intercept: curFit().intercept, exp: fc.exp, lo50: fc.lo50, hi50: fc.hi50, lo80: fc.lo80, hi80: fc.hi80, probUp: fc.probUp,
-      months: R.bt.rows.length, missSd: Z80 * fc.fixedSd, gaugeNow: s.gaugeNow, gaugeNote: E.ok(s.gaugeNow / R.gMed) ? gaugeWord(s.gaugeNow / R.gMed) : "",
+      months: R.bt.rows.length, missSd: fc.z80 * fc.fixedSd, gaugeNow: s.gaugeNow, gaugeNote: E.ok(s.gaugeNow / R.gMed) ? gaugeWord(s.gaugeNow / R.gMed) : "",
     }, (id) => goTo(id));
   };
 };
 
 // ---------- sources ----------
 PAGE.sources = () => {
-  const fred = D.series.filter((s) => s.source === "FRED" && s.is_input), noaa = D.series.filter((s) => s.source === "NOAA");
+  const fred = D.series.filter((s) => s.source === "FRED" && s.is_input), noaa = D.series.filter((s) => s.source === "NOAA"),
+    sf = D.series.filter((s) => s.source === "SF Fed");
   const repo = repoUrl();
   page("sources", `<p class="step">Check our work</p>
     <h2 class="title" id="h-sources">Where every number comes from</h2>
-    <p class="lede">Everything is free and public, and it's all downloaded again every weekday morning. Last update: <b>${esc(D.built_at_utc)}</b>.</p>
+    <p class="lede">Everything is free and public, and it's all downloaded again every weekday at about 8 AM Eastern. Last update: <b>${esc(etTime(D.built_at_iso || D.built_at_utc))}</b>.</p>
     <div class="inlist">
-      <div class="g">FRED · Federal Reserve Bank of St. Louis</div><div style="grid-column:1/-1;color:var(--ink2)">${fred.map((s) => esc(s.name)).join(", ")}, plus the Treasury-bill rate used as "cash" in the replay.</div>
+      <div class="g">FRED · Federal Reserve Bank of St. Louis</div><div style="grid-column:1/-1;color:var(--ink2)">${fred.length} economic series from the Bureau of Labor Statistics, the Census Bureau, the Federal Reserve and others (all collected on FRED), plus the Treasury-bill rate used as "cash" in the replay.</div>
+      ${sf.length ? `<div class="g">Federal Reserve Bank of San Francisco</div><div style="grid-column:1/-1;color:var(--ink2)">${sf.map((s) => esc(s.name)).join(", ")} (from 24 major newspapers, daily since 1980)</div>` : ""}
       <div class="g">NOAA · National Centers for Environmental Information</div><div style="grid-column:1/-1;color:var(--ink2)">${noaa.length ? noaa.map((s) => esc(s.name)).join(", ") : "—"}</div>
       <div class="g">Yahoo Finance</div><div style="grid-column:1/-1;color:var(--ink2)">Daily prices for all ${D.targets.length} tickers (adjusted for dividends and splits).</div></div>
     ${D.errors.length ? `<p class="err">The last refresh had problems: ${D.errors.map(esc).join("; ")}</p>` : ""}
@@ -473,12 +491,12 @@ DRAWER.sources = () => {
     ["Series", link(s.page_url, `${s.source} · ${s.id}`)], ["Published by", link(s.agency_url, s.agency)], ["How often", esc(s.frequency)],
     ["Turned into", esc(s.transform_text)], ["Waits", `${plural(s.pub_lag_months, "month")} (publication delay)`],
     ["Latest raw", E.ok(s.latest_raw_value) ? `${fmt(s.latest_raw_value, 2)} (${esc(s.latest_raw_date)})` : esc(s.latest_raw_date || "—")],
-    ["Pulled", esc(s.pulled_at_utc || "—")], ["Files", `${link(s.raw_file, "as downloaded")} · ${link(s.csv_url, "live")}`]]);
+    ["Pulled", esc(etTime(s.pulled_at_utc))], ["Files", `${link(s.raw_file, "as downloaded")} · ${link(s.csv_url, "live")}`]]);
   return { title: "Every source, file and delay", html: `
     <p>Each input links to its source page and to the agency that publishes it. <b>As downloaded</b> is the exact file this site pulled; <b>live</b> fetches today's version. <b>Waits</b> is how long the model holds a number back so it never uses data before it was public ${tip("pub_lag")}.</p>
     ${card(`${esc(t.symbol)} price`, "Adjusted close (includes dividends and splits), daily, turned into month-end values.", [
       ["Source", link(t.source_url, "Yahoo Finance (free, unofficial)")], ["Latest value", `$${fmt(t.latest_raw_value, 2)} on ${esc(t.last_obs)}`],
-      ["History from", esc(t.first_obs)], ["Pulled", esc(t.pulled_at_utc)], ["Files", link(t.raw_file, "as downloaded")]])}
+      ["History from", esc(t.first_obs)], ["Pulled", esc(etTime(t.pulled_at_utc))], ["Files", link(t.raw_file, "as downloaded")]])}
     ${D.series.map((s) => fredCard(s, s.is_input ? "" : ' <span class="badge out">cash in the replay</span>')).join("")}
     ${LAB ? `<h3>Variable Lab candidates</h3>${LAB.candidates.filter((c) => !c.per_ticker).map((c) => fredCard(c, ' <span class="badge cat">Lab</span>')).join("")}` : ""}` };
 };
@@ -560,7 +578,12 @@ DRAWER.weights = () => {
     $("#manualOn").onchange = (e) => { S.manualOn = e.target.checked; refresh(); };
     $("#resetW").onclick = () => { try { localStorage.removeItem(manualKey()); } catch (err) { /* ignore */ } refresh(); };
     $$("#drawerBody input[type=range]").forEach((r) => {
-      r.oninput = () => { $(`#o_${CSS.escape(r.dataset.c)}`).textContent = sgn(+r.value, 2, ""); };
+      r.oninput = () => {
+        $(`#o_${CSS.escape(r.dataset.c)}`).textContent = sgn(+r.value, 2, "");
+        const ids = pool(), w = manualWeights(), j = ids.indexOf(r.dataset.c); w[j] = +r.value;
+        const z = R.fc.z, exp = ids.reduce((t, c, k) => t + (E.ok(z[k]) ? w[k] * z[k] : 0), curFit().intercept);
+        updateEst(exp);
+      };
       r.onchange = () => { const saved = store.get(manualKey(), {}); saved[r.dataset.c] = +r.value; store.set(manualKey(), saved); refresh(); };
     });
   } };
@@ -665,9 +688,29 @@ function idleDraw() {
   (window.cancelIdleCallback || clearTimeout)(idleH);
   idleH = (window.requestIdleCallback || setTimeout)(next, { timeout: 400 });
 }
+// ---------- today's estimate, always visible in the header ----------
+let estLast = null, estTimer = 0;
+function updateEst(preview = null) {
+  const el = $("#est"); if (!el || !R) return;
+  const fc = R.fc, exp = preview ?? fc.exp, key = `${S.target}|${S.h}`;
+  const d = estLast && estLast.key === key ? exp - estLast.exp : 0;
+  el.classList.toggle("preview", preview !== null);
+  el.innerHTML = `<span class="el">Today's estimate<br><b>${esc(S.target)}</b><span class="l2"> · next ${hz()}</span></span>
+    <span class="ev ${cls(exp)}">${sgn(exp)}</span>
+    <span class="er">half the time <b>${sgn(fc.lo50, 0, "")} to ${sgn(fc.hi50, 0)}</b><br>8 in 10: <b>${sgn(fc.lo80, 0, "")} to ${sgn(fc.hi80, 0)}</b></span>
+    <span class="ed ${cls(d)}">${Math.abs(d) >= 0.05 ? (d > 0 ? "▲ " : "▼ ") + Math.abs(d).toFixed(1) : ""}</span>`;
+  el.setAttribute("aria-label", `Today's estimate for ${S.target}, next ${hz()}: ${sgn(exp)}. Open the full answer.`);
+  if (Math.abs(d) >= 0.05) {
+    el.classList.add("bump"); clearTimeout(estTimer);
+    estTimer = setTimeout(() => el.classList.remove("bump"), 2600);
+  }
+  if (preview === null) estLast = { key, exp };
+}
+
 function refresh() {
   R = compute();
   renderAll();
+  updateEst();
   document.title = `${S.target} · Econ vs. Markets`;
   updateUrl();
   window.__sceneData = tgt().prices;
@@ -777,6 +820,7 @@ async function init() {
   $("#q").placeholder = `Search ${D.targets.length} tickers or names`;
   $("#hzTip").innerHTML = tip("horizon");
   $("#horizons").innerHTML = D.horizons.map((h) => `<button data-h="${h}" class="${h === S.h ? "on" : ""}">${h} mo</button>`).join("");
+  $("#est").onclick = () => goTo("forecast");
   $("#horizons").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; S.h = +b.dataset.h; S.manualOn = false; $$("#horizons button").forEach((x) => x.classList.toggle("on", x === b)); refresh(); };
   const q = $("#q");
   q.onfocus = () => openResults(true);

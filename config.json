@@ -1,138 +1,545 @@
 {
-  "_help": "Edit this file to change what the site tracks, then run the 'Update data and site' workflow (or add tickers from that workflow's 'Tickers to add' box). FRED IDs: fred.stlouisfed.org. Transforms: level, yoy, mom_diff, diff12. pub_lag_months = months before the number is public. Target groups: index, sector, industry, intl, bond, commodity, fund, stock. select_p = how strict the 'significant only' test is (0.05 is the usual bar). promoted = Variable Lab ids (e.g. VIXCLS) to make normal model inputs.",
+  "_help": "Edit this file to change what the site tracks, then run the 'Update data and site' workflow (or add tickers from that workflow's 'Tickers to add' box). FRED IDs: fred.stlouisfed.org. Transforms: level, yoy, mom_diff, diff12. pub_lag_months = months before the number is public. Target groups: index, sector, industry, intl, bond, commodity, fund, stock. select_p = how strict the 'significant only' test is (0.05 is the usual bar). promoted = Variable Lab ids (e.g. VIXCLS) to make normal model inputs. ridge_alpha = how strongly forecasts are pulled toward the long-run average (higher = calmer, narrower ranges; 20 tested best out of sample).",
   "analysis_start_year": 2000,
-  "ridge_alpha": 0.1,
+  "ridge_alpha": 20,
   "select_p": 0.05,
-  "horizons": [1, 3, 6, 12],
-  "weather_inputs": ["tavg", "pcp"],
-  "promoted": [],
+  "horizons": [
+    1,
+    3,
+    6,
+    12
+  ],
+  "weather_inputs": [
+    "tavg",
+    "pcp"
+  ],
+  "promoted": [
+    "VIXCLS",
+    "BAA10Y",
+    "NFCI",
+    "DGS10",
+    "T10Y3M",
+    "DCOILWTICO",
+    "DEXUSEU",
+    "MICH",
+    "INDPRO",
+    "RSAFS",
+    "HOUST",
+    "CFNAI",
+    "M2SL",
+    "DRTSCILM",
+    "USEPUINDXM",
+    "EMVOVERALLEMV",
+    "STLFSI4",
+    "AAA10Y",
+    "SAHMREALTIME",
+    "PCOPPUSDM",
+    "RECPROUSM156N",
+    "TOTALSL",
+    "PERMIT",
+    "AWHMAN",
+    "NEWORDER",
+    "NEWS_SENT"
+  ],
   "extra_fred_series": [
-    {"id": "UMCSENT", "name": "Consumer sentiment", "transform": "level", "pub_lag_months": 1,
-     "agency": "University of Michigan Surveys of Consumers", "agency_url": "http://www.sca.isr.umich.edu/",
-     "plain": "How upbeat households feel about their finances and the economy (survey index)."}
+    {
+      "id": "UMCSENT",
+      "name": "Consumer sentiment",
+      "transform": "level",
+      "pub_lag_months": 1,
+      "agency": "University of Michigan Surveys of Consumers",
+      "agency_url": "http://www.sca.isr.umich.edu/",
+      "plain": "How upbeat households feel about their finances and the economy (survey index)."
+    }
   ],
   "targets": {
-    "SPY": ["index", "S&P 500 (large U.S. companies)"],
-    "QQQ": ["index", "Nasdaq-100 (large tech-heavy)"],
-    "DIA": ["index", "Dow Jones Industrial Average"],
-    "IWM": ["index", "Russell 2000 (small companies)"],
-    "MDY": ["index", "S&P MidCap 400 (mid-sized companies)"],
-    "VTI": ["index", "Total U.S. stock market"],
-    "RSP": ["index", "S&P 500 equal-weight"],
-    "XLK": ["sector", "Technology sector"],
-    "XLF": ["sector", "Financials sector"],
-    "XLE": ["sector", "Energy sector"],
-    "XLV": ["sector", "Health care sector"],
-    "XLY": ["sector", "Consumer discretionary sector"],
-    "XLP": ["sector", "Consumer staples sector"],
-    "XLI": ["sector", "Industrials sector"],
-    "XLU": ["sector", "Utilities sector"],
-    "XLB": ["sector", "Materials sector"],
-    "XLRE": ["sector", "Real estate sector"],
-    "SMH": ["industry", "Semiconductors"],
-    "IBB": ["industry", "Biotechnology"],
-    "KRE": ["industry", "Regional banks"],
-    "ITB": ["industry", "Home builders"],
-    "XRT": ["industry", "Retail"],
-    "IYT": ["industry", "Transportation"],
-    "XOP": ["industry", "Oil and gas exploration"],
-    "GDX": ["industry", "Gold miners"],
-    "IYR": ["industry", "U.S. real estate (REITs)"],
-    "EFA": ["intl", "Developed markets outside North America"],
-    "EEM": ["intl", "Emerging markets"],
-    "EWJ": ["intl", "Japan"],
-    "EWG": ["intl", "Germany"],
-    "EWU": ["intl", "United Kingdom"],
-    "EWZ": ["intl", "Brazil"],
-    "FXI": ["intl", "China large caps"],
-    "TLT": ["bond", "Long-term U.S. Treasuries (20+ years)"],
-    "IEF": ["bond", "Mid-term U.S. Treasuries (7-10 years)"],
-    "SHY": ["bond", "Short-term U.S. Treasuries (1-3 years)"],
-    "LQD": ["bond", "Investment-grade corporate bonds"],
-    "HYG": ["bond", "High-yield (junk) corporate bonds"],
-    "TIP": ["bond", "Inflation-protected Treasuries (TIPS)"],
-    "GLD": ["commodity", "Gold"],
-    "SLV": ["commodity", "Silver"],
-    "USO": ["commodity", "Crude oil"],
-    "DBC": ["commodity", "Broad commodities basket"],
-    "AAPL": ["stock", "Apple"],
-    "MSFT": ["stock", "Microsoft"],
-    "NVDA": ["stock", "Nvidia"],
-    "AMZN": ["stock", "Amazon"],
-    "GOOGL": ["stock", "Alphabet (Google)"],
-    "META": ["stock", "Meta Platforms"],
-    "TSLA": ["stock", "Tesla"],
-    "BRK-B": ["stock", "Berkshire Hathaway"],
-    "AVGO": ["stock", "Broadcom"],
-    "ORCL": ["stock", "Oracle"],
-    "ADBE": ["stock", "Adobe"],
-    "CRM": ["stock", "Salesforce"],
-    "CSCO": ["stock", "Cisco"],
-    "INTC": ["stock", "Intel"],
-    "AMD": ["stock", "AMD"],
-    "QCOM": ["stock", "Qualcomm"],
-    "TXN": ["stock", "Texas Instruments"],
-    "MU": ["stock", "Micron"],
-    "IBM": ["stock", "IBM"],
-    "NFLX": ["stock", "Netflix"],
-    "JPM": ["stock", "JPMorgan Chase"],
-    "BAC": ["stock", "Bank of America"],
-    "WFC": ["stock", "Wells Fargo"],
-    "C": ["stock", "Citigroup"],
-    "GS": ["stock", "Goldman Sachs"],
-    "MS": ["stock", "Morgan Stanley"],
-    "AXP": ["stock", "American Express"],
-    "V": ["stock", "Visa"],
-    "MA": ["stock", "Mastercard"],
-    "BLK": ["stock", "BlackRock"],
-    "SCHW": ["stock", "Charles Schwab"],
-    "UNH": ["stock", "UnitedHealth"],
-    "JNJ": ["stock", "Johnson & Johnson"],
-    "LLY": ["stock", "Eli Lilly"],
-    "PFE": ["stock", "Pfizer"],
-    "MRK": ["stock", "Merck"],
-    "ABBV": ["stock", "AbbVie"],
-    "ABT": ["stock", "Abbott Laboratories"],
-    "TMO": ["stock", "Thermo Fisher"],
-    "AMGN": ["stock", "Amgen"],
-    "CVS": ["stock", "CVS Health"],
-    "XOM": ["stock", "ExxonMobil"],
-    "CVX": ["stock", "Chevron"],
-    "COP": ["stock", "ConocoPhillips"],
-    "SLB": ["stock", "Schlumberger"],
-    "WMT": ["stock", "Walmart"],
-    "COST": ["stock", "Costco"],
-    "HD": ["stock", "Home Depot"],
-    "LOW": ["stock", "Lowe's"],
-    "TGT": ["stock", "Target"],
-    "MCD": ["stock", "McDonald's"],
-    "SBUX": ["stock", "Starbucks"],
-    "NKE": ["stock", "Nike"],
-    "KO": ["stock", "Coca-Cola"],
-    "PEP": ["stock", "PepsiCo"],
-    "PG": ["stock", "Procter & Gamble"],
-    "MO": ["stock", "Altria"],
-    "DIS": ["stock", "Disney"],
-    "CMCSA": ["stock", "Comcast"],
-    "T": ["stock", "AT&T"],
-    "VZ": ["stock", "Verizon"],
-    "CAT": ["stock", "Caterpillar"],
-    "DE": ["stock", "Deere"],
-    "BA": ["stock", "Boeing"],
-    "GE": ["stock", "GE Aerospace"],
-    "HON": ["stock", "Honeywell"],
-    "MMM": ["stock", "3M"],
-    "UPS": ["stock", "UPS"],
-    "FDX": ["stock", "FedEx"],
-    "UNP": ["stock", "Union Pacific"],
-    "LMT": ["stock", "Lockheed Martin"],
-    "RTX": ["stock", "RTX (Raytheon)"],
-    "F": ["stock", "Ford"],
-    "NEE": ["stock", "NextEra Energy"],
-    "DUK": ["stock", "Duke Energy"],
-    "SO": ["stock", "Southern Company"],
-    "LIN": ["stock", "Linde"],
-    "FCX": ["stock", "Freeport-McMoRan"],
-    "AMT": ["stock", "American Tower"]
+    "SPY": [
+      "index",
+      "S&P 500 (large U.S. companies)"
+    ],
+    "QQQ": [
+      "index",
+      "Nasdaq-100 (large tech-heavy)"
+    ],
+    "DIA": [
+      "index",
+      "Dow Jones Industrial Average"
+    ],
+    "IWM": [
+      "index",
+      "Russell 2000 (small companies)"
+    ],
+    "MDY": [
+      "index",
+      "S&P MidCap 400 (mid-sized companies)"
+    ],
+    "VTI": [
+      "index",
+      "Total U.S. stock market"
+    ],
+    "RSP": [
+      "index",
+      "S&P 500 equal-weight"
+    ],
+    "XLK": [
+      "sector",
+      "Technology sector"
+    ],
+    "XLF": [
+      "sector",
+      "Financials sector"
+    ],
+    "XLE": [
+      "sector",
+      "Energy sector"
+    ],
+    "XLV": [
+      "sector",
+      "Health care sector"
+    ],
+    "XLY": [
+      "sector",
+      "Consumer discretionary sector"
+    ],
+    "XLP": [
+      "sector",
+      "Consumer staples sector"
+    ],
+    "XLI": [
+      "sector",
+      "Industrials sector"
+    ],
+    "XLU": [
+      "sector",
+      "Utilities sector"
+    ],
+    "XLB": [
+      "sector",
+      "Materials sector"
+    ],
+    "XLRE": [
+      "sector",
+      "Real estate sector"
+    ],
+    "SMH": [
+      "industry",
+      "Semiconductors"
+    ],
+    "IBB": [
+      "industry",
+      "Biotechnology"
+    ],
+    "KRE": [
+      "industry",
+      "Regional banks"
+    ],
+    "ITB": [
+      "industry",
+      "Home builders"
+    ],
+    "XRT": [
+      "industry",
+      "Retail"
+    ],
+    "IYT": [
+      "industry",
+      "Transportation"
+    ],
+    "XOP": [
+      "industry",
+      "Oil and gas exploration"
+    ],
+    "GDX": [
+      "industry",
+      "Gold miners"
+    ],
+    "IYR": [
+      "industry",
+      "U.S. real estate (REITs)"
+    ],
+    "EFA": [
+      "intl",
+      "Developed markets outside North America"
+    ],
+    "EEM": [
+      "intl",
+      "Emerging markets"
+    ],
+    "EWJ": [
+      "intl",
+      "Japan"
+    ],
+    "EWG": [
+      "intl",
+      "Germany"
+    ],
+    "EWU": [
+      "intl",
+      "United Kingdom"
+    ],
+    "EWZ": [
+      "intl",
+      "Brazil"
+    ],
+    "FXI": [
+      "intl",
+      "China large caps"
+    ],
+    "TLT": [
+      "bond",
+      "Long-term U.S. Treasuries (20+ years)"
+    ],
+    "IEF": [
+      "bond",
+      "Mid-term U.S. Treasuries (7-10 years)"
+    ],
+    "SHY": [
+      "bond",
+      "Short-term U.S. Treasuries (1-3 years)"
+    ],
+    "LQD": [
+      "bond",
+      "Investment-grade corporate bonds"
+    ],
+    "HYG": [
+      "bond",
+      "High-yield (junk) corporate bonds"
+    ],
+    "TIP": [
+      "bond",
+      "Inflation-protected Treasuries (TIPS)"
+    ],
+    "GLD": [
+      "commodity",
+      "Gold"
+    ],
+    "SLV": [
+      "commodity",
+      "Silver"
+    ],
+    "USO": [
+      "commodity",
+      "Crude oil"
+    ],
+    "DBC": [
+      "commodity",
+      "Broad commodities basket"
+    ],
+    "AAPL": [
+      "stock",
+      "Apple"
+    ],
+    "MSFT": [
+      "stock",
+      "Microsoft"
+    ],
+    "NVDA": [
+      "stock",
+      "Nvidia"
+    ],
+    "AMZN": [
+      "stock",
+      "Amazon"
+    ],
+    "GOOGL": [
+      "stock",
+      "Alphabet (Google)"
+    ],
+    "META": [
+      "stock",
+      "Meta Platforms"
+    ],
+    "TSLA": [
+      "stock",
+      "Tesla"
+    ],
+    "BRK-B": [
+      "stock",
+      "Berkshire Hathaway"
+    ],
+    "AVGO": [
+      "stock",
+      "Broadcom"
+    ],
+    "ORCL": [
+      "stock",
+      "Oracle"
+    ],
+    "ADBE": [
+      "stock",
+      "Adobe"
+    ],
+    "CRM": [
+      "stock",
+      "Salesforce"
+    ],
+    "CSCO": [
+      "stock",
+      "Cisco"
+    ],
+    "INTC": [
+      "stock",
+      "Intel"
+    ],
+    "AMD": [
+      "stock",
+      "AMD"
+    ],
+    "QCOM": [
+      "stock",
+      "Qualcomm"
+    ],
+    "TXN": [
+      "stock",
+      "Texas Instruments"
+    ],
+    "MU": [
+      "stock",
+      "Micron"
+    ],
+    "IBM": [
+      "stock",
+      "IBM"
+    ],
+    "NFLX": [
+      "stock",
+      "Netflix"
+    ],
+    "JPM": [
+      "stock",
+      "JPMorgan Chase"
+    ],
+    "BAC": [
+      "stock",
+      "Bank of America"
+    ],
+    "WFC": [
+      "stock",
+      "Wells Fargo"
+    ],
+    "C": [
+      "stock",
+      "Citigroup"
+    ],
+    "GS": [
+      "stock",
+      "Goldman Sachs"
+    ],
+    "MS": [
+      "stock",
+      "Morgan Stanley"
+    ],
+    "AXP": [
+      "stock",
+      "American Express"
+    ],
+    "V": [
+      "stock",
+      "Visa"
+    ],
+    "MA": [
+      "stock",
+      "Mastercard"
+    ],
+    "BLK": [
+      "stock",
+      "BlackRock"
+    ],
+    "SCHW": [
+      "stock",
+      "Charles Schwab"
+    ],
+    "UNH": [
+      "stock",
+      "UnitedHealth"
+    ],
+    "JNJ": [
+      "stock",
+      "Johnson & Johnson"
+    ],
+    "LLY": [
+      "stock",
+      "Eli Lilly"
+    ],
+    "PFE": [
+      "stock",
+      "Pfizer"
+    ],
+    "MRK": [
+      "stock",
+      "Merck"
+    ],
+    "ABBV": [
+      "stock",
+      "AbbVie"
+    ],
+    "ABT": [
+      "stock",
+      "Abbott Laboratories"
+    ],
+    "TMO": [
+      "stock",
+      "Thermo Fisher"
+    ],
+    "AMGN": [
+      "stock",
+      "Amgen"
+    ],
+    "CVS": [
+      "stock",
+      "CVS Health"
+    ],
+    "XOM": [
+      "stock",
+      "ExxonMobil"
+    ],
+    "CVX": [
+      "stock",
+      "Chevron"
+    ],
+    "COP": [
+      "stock",
+      "ConocoPhillips"
+    ],
+    "SLB": [
+      "stock",
+      "Schlumberger"
+    ],
+    "WMT": [
+      "stock",
+      "Walmart"
+    ],
+    "COST": [
+      "stock",
+      "Costco"
+    ],
+    "HD": [
+      "stock",
+      "Home Depot"
+    ],
+    "LOW": [
+      "stock",
+      "Lowe's"
+    ],
+    "TGT": [
+      "stock",
+      "Target"
+    ],
+    "MCD": [
+      "stock",
+      "McDonald's"
+    ],
+    "SBUX": [
+      "stock",
+      "Starbucks"
+    ],
+    "NKE": [
+      "stock",
+      "Nike"
+    ],
+    "KO": [
+      "stock",
+      "Coca-Cola"
+    ],
+    "PEP": [
+      "stock",
+      "PepsiCo"
+    ],
+    "PG": [
+      "stock",
+      "Procter & Gamble"
+    ],
+    "MO": [
+      "stock",
+      "Altria"
+    ],
+    "DIS": [
+      "stock",
+      "Disney"
+    ],
+    "CMCSA": [
+      "stock",
+      "Comcast"
+    ],
+    "T": [
+      "stock",
+      "AT&T"
+    ],
+    "VZ": [
+      "stock",
+      "Verizon"
+    ],
+    "CAT": [
+      "stock",
+      "Caterpillar"
+    ],
+    "DE": [
+      "stock",
+      "Deere"
+    ],
+    "BA": [
+      "stock",
+      "Boeing"
+    ],
+    "GE": [
+      "stock",
+      "GE Aerospace"
+    ],
+    "HON": [
+      "stock",
+      "Honeywell"
+    ],
+    "MMM": [
+      "stock",
+      "3M"
+    ],
+    "UPS": [
+      "stock",
+      "UPS"
+    ],
+    "FDX": [
+      "stock",
+      "FedEx"
+    ],
+    "UNP": [
+      "stock",
+      "Union Pacific"
+    ],
+    "LMT": [
+      "stock",
+      "Lockheed Martin"
+    ],
+    "RTX": [
+      "stock",
+      "RTX (Raytheon)"
+    ],
+    "F": [
+      "stock",
+      "Ford"
+    ],
+    "NEE": [
+      "stock",
+      "NextEra Energy"
+    ],
+    "DUK": [
+      "stock",
+      "Duke Energy"
+    ],
+    "SO": [
+      "stock",
+      "Southern Company"
+    ],
+    "LIN": [
+      "stock",
+      "Linde"
+    ],
+    "FCX": [
+      "stock",
+      "Freeport-McMoRan"
+    ],
+    "AMT": [
+      "stock",
+      "American Tower"
+    ]
   }
 }

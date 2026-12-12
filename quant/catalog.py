@@ -29,13 +29,13 @@ class Series:
     plain_english: str
     sign_hint: str = ""  # what people usually expect, for the tooltip
     frequency: str = "Monthly"
-    source: str = "fred"          # "fred" or "noaa"
+    source: str = "fred"          # "fred", "noaa" or "frbsf"
     download_url: str = ""        # overrides the FRED CSV link
     page_url: str = ""            # overrides the FRED series page
 
     @property
     def source_name(self) -> str:
-        return {"fred": "FRED", "noaa": "NOAA"}.get(self.source, self.source.upper())
+        return {"fred": "FRED", "noaa": "NOAA", "frbsf": "SF Fed"}.get(self.source, self.source.upper())
 
     @property
     def fred_url(self) -> str:
@@ -187,6 +187,73 @@ LAB_CANDIDATES: list[tuple[str, Series]] = [
     ("Money and credit", Series("DRTSCILM", "Banks tightening loans", "Board of Governors of the Federal Reserve",
                                 "https://www.federalreserve.gov/data/sloos.htm", "level", 1,
                                 "Share of banks making business loans harder to get (quarterly survey).", frequency="Quarterly")),
+]
+
+# Added 2026-12 (all promoted into the model in config.json except the short-history ones).
+_FRBSF_NEWS = "https://www.frbsf.org/wp-content/uploads/news_sentiment_data.xlsx"
+LAB_CANDIDATES += [
+    ("News and mood", Series("NEWS_SENT", "News sentiment", "Federal Reserve Bank of San Francisco",
+                             "https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/",
+                             "level", 1,
+                             "The tone of economics articles in 24 major U.S. newspapers, scored by counting positive and "
+                             "negative words. Above 0 = more upbeat than usual.",
+                             frequency="Daily", source="frbsf", download_url=_FRBSF_NEWS,
+                             page_url="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/")),
+    ("News and mood", Series("USEPUINDXM", "Policy uncertainty in the news", "Baker, Bloom and Davis (policyuncertainty.com)",
+                             "https://www.policyuncertainty.com/", "level", 1,
+                             "Counts newspaper articles that mention the economy, government policy and uncertainty together. "
+                             "Higher = more worry in the news.")),
+    ("News and mood", Series("EMVOVERALLEMV", "Market swings in the news", "Baker, Bloom, Davis and Kost via FRED",
+                             "https://www.policyuncertainty.com/EMV_monthly.html", "level", 1,
+                             "Counts newspaper articles about the economy and stock-market swings, scaled to look like the VIX.")),
+    ("Market stress", Series("STLFSI4", "Financial stress index", "Federal Reserve Bank of St. Louis",
+                             "https://fred.stlouisfed.org/series/STLFSI4", "level", 1,
+                             "18 market readings (interest rates, spreads, swings) rolled into one. 0 = normal stress.",
+                             frequency="Weekly")),
+    ("Money and credit", Series("AAA10Y", "Safest-company bond spread", "Moody's via FRED", "https://fred.stlouisfed.org/series/AAA10Y",
+                                "level", 0, "Extra interest the very safest companies pay over the government.",
+                                frequency="Daily")),
+    ("Money and credit", Series("TOTALSL", "Consumer credit", "Board of Governors of the Federal Reserve",
+                                "https://www.federalreserve.gov/releases/g19/", "yoy", 2,
+                                "What households owe on credit cards, car loans and student loans, vs. a year ago.")),
+    ("Jobs", Series("SAHMREALTIME", "Recession warning (Sahm rule)", "Claudia Sahm via FRED",
+                    "https://fred.stlouisfed.org/series/SAHMREALTIME", "level", 1,
+                    "How far unemployment has risen from its low of the past year. 0.5 or more has marked the start of "
+                    "every recent recession.")),
+    ("Jobs", Series("AWHMAN", "Factory workweek", "U.S. Bureau of Labor Statistics", "https://www.bls.gov/ces/", "level", 1,
+                    "Average weekly hours of factory workers. Employers usually trim hours before they cut jobs.")),
+    ("Prices", Series("PCOPPUSDM", "Copper price change", "International Monetary Fund via FRED",
+                      "https://fred.stlouisfed.org/series/PCOPPUSDM", "yoy", 1,
+                      "Copper goes into almost everything that gets built, so its price is a rough read on world industry.")),
+    ("Real economy", Series("RECPROUSM156N", "Recession probability", "Marcelo Piger (University of Oregon) via FRED",
+                            "https://fred.stlouisfed.org/series/RECPROUSM156N", "level", 2,
+                            "A model's estimate of the chance the U.S. is in a recession, from jobs, income, output and sales.")),
+    ("Real economy", Series("PERMIT", "Building permits", "U.S. Census Bureau", "https://www.census.gov/construction/bps/",
+                            "yoy", 1, "Permits for new homes vs. a year ago. They come before construction starts.")),
+    ("Real economy", Series("NEWORDER", "Business equipment orders", "U.S. Census Bureau", "https://www.census.gov/manufacturing/m3/",
+                            "yoy", 1, "New orders for business equipment (not aircraft or defense) vs. a year ago: a read on "
+                            "companies' investment plans.")),
+    ("Prices", Series("DTWEXBGS", "Dollar vs. trading partners", "Board of Governors of the Federal Reserve",
+                      "https://www.federalreserve.gov/releases/h10/summary/", "yoy", 0,
+                      "The dollar against a basket of other currencies, vs. a year ago. Starts in 2006, so it shortens the history.",
+                      frequency="Daily")),
+    ("Real economy", Series("WEI", "Weekly economic index", "Federal Reserve Bank of New York via FRED",
+                            "https://www.newyorkfed.org/research/policy/weekly-economic-index", "level", 0,
+                            "Ten weekly readings scaled to look like GDP growth. Starts in 2008, so it shortens the history.",
+                            frequency="Weekly")),
+]
+
+# Themes the page uses to group the model's inputs (any input not listed goes under "Other").
+THEMES: list[tuple[str, str, list[str]]] = [
+    ("Prices", "how fast things are getting more expensive", ["CPIAUCSL", "PCEPILFE", "MICH", "DCOILWTICO", "PCOPPUSDM", "DTWEXBGS"]),
+    ("Jobs", "how easy it is to find and keep work", ["PAYEMS", "UNRATE", "ICSA", "SAHMREALTIME", "AWHMAN", "JTSJOL"]),
+    ("Interest rates", "what borrowing costs, short and long term", ["FEDFUNDS", "T10Y2Y", "T10Y3M", "DGS10", "T10YIE"]),
+    ("Business activity", "how much factories and companies are producing and planning", ["GDPC1", "INDPRO", "CFNAI", "NEWORDER", "RECPROUSM156N", "WEI"]),
+    ("Shoppers and homes", "what households are buying and building", ["RSAFS", "HOUST", "PERMIT"]),
+    ("Money and credit", "how much money is around and how easy it is to borrow", ["M2SL", "TOTALSL", "DRTSCILM", "BAA10Y", "AAA10Y", "DEXUSEU"]),
+    ("Market stress", "how nervous investors and lenders are", ["VIXCLS", "NFCI", "STLFSI4"]),
+    ("News and mood", "how people and newspapers feel about the economy", ["UMCSENT", "NEWS_SENT", "USEPUINDXM", "EMVOVERALLEMV"]),
+    ("Weather", "how unusual U.S. temperature and rain are for the time of year", ["US_TEMP", "US_RAIN"]),
 ]
 
 # Per-ticker candidates built from the ticker's own monthly prices (no download needed).

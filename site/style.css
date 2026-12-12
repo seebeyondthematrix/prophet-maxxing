@@ -67,6 +67,21 @@ html[data-side=left] #scrim .l,html[data-side=right] #scrim .r,html[data-side=ce
 .horizon{display:flex;align-items:center;gap:8px}
 .hlabel{font-size:14px;color:var(--ink3)}
 .selectors{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-block:2px 8px}
+.navrow{display:flex;align-items:center;gap:12px}
+.navrow .selectors{flex:1 1 auto;min-width:0}
+.est{flex:none;display:flex;align-items:center;gap:12px;font:inherit;color:var(--ink);text-align:left;background:rgba(63,230,255,.06);
+  border:1px solid rgba(63,230,255,.28);border-radius:12px;padding:4px 12px;margin:0 0 6px;cursor:pointer;transition:box-shadow .35s,border-color .35s,background .35s}
+.est:hover{background:rgba(63,230,255,.12)}
+.est:empty{display:none}
+.est .el{font-size:10.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;line-height:1.25}
+.est .el b{color:var(--ink2);font-weight:600}
+.est .ev{font-size:20px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.est .er{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums;line-height:1.3}
+.est .er b{color:var(--ink);font-weight:600}
+.est .ed{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;min-width:3.6em;opacity:0;transition:opacity .35s}
+.est.bump{box-shadow:0 0 24px rgba(63,230,255,.45);border-color:rgba(63,230,255,.75);background:rgba(63,230,255,.14)}
+.est.bump .ed{opacity:1}
+.est.preview .ev{opacity:.8}
 .selectors::-webkit-scrollbar{display:none}
 .selectors button{flex:none;font:inherit;font-size:14px;font-weight:500;color:var(--ink2);background:transparent;border:1px solid transparent;
   border-radius:999px;padding:6px 14px;cursor:pointer;transition:color .2s,background .2s,box-shadow .2s,border-color .2s}
@@ -91,6 +106,7 @@ main{position:relative;z-index:3;padding-top:var(--hdr)}
 .copy{width:min(660px,50%)}
 .page[data-side=right] .frame{justify-content:flex-end}
 .page[data-side=center] .copy{width:min(1200px,100%);margin:0 auto}
+#inputs .copy{width:min(780px,58%)}
 /* pinned: each page sticks under the header for one "dwell" of scrolling, and the next
    page overlaps it by one screen so they cross-fade in the same spot */
 [data-layout=pinned] .page{height:calc(var(--pinH) + var(--dwell))}
@@ -143,6 +159,14 @@ main{position:relative;z-index:3;padding-top:var(--hdr)}
 @keyframes cue{0%,100%{transform:translateY(-4px);opacity:.5}50%{transform:translateY(4px);opacity:1}}
 
 /* inputs list */
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:8px 0 12px}
+.th .tn{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#B9A8F5}
+.th .tn span{color:var(--ink3);font-weight:500;margin-left:4px}
+.th .td{font-size:12.5px;color:var(--ink3);line-height:1.3;margin:1px 0 3px}
+.th .tl{font-size:13.5px;line-height:1.35;color:var(--ink)}
+.th .tl span{cursor:help}.th .tl span+span::before{content:" · ";color:var(--ink3)}
+.dense .themes{gap:6px 20px}.dense .th .td{display:none}.dense .th .tl{font-size:13px}
+.copy p.note{font-size:12.5px;color:var(--ink3);margin:-2px 0 8px}
 .inlist{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:6px 0 10px;font-size:15px}
 .inlist .g{grid-column:1/-1;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#B9A8F5;margin-top:8px}
 .inlist .n{color:var(--ink);font-weight:600;white-space:nowrap}
@@ -201,8 +225,8 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid rgba
 .tip[data-side=right]::after{left:-8px;transform:none}
 
 /* ---------- drawer: the one place with a panel, because it's an overlay ---------- */
-.drawer-back{position:fixed;inset:0;z-index:58;background:rgba(2,4,9,.55);opacity:0;transition:opacity .3s ease}
-.drawer{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(720px,100vw);background:rgba(10,14,27,.97);border-left:1px solid var(--line2);
+.drawer-back{position:fixed;inset:var(--hdr,0px) 0 0 0;z-index:58;background:rgba(2,4,9,.55);opacity:0;transition:opacity .3s ease}
+.drawer{position:fixed;top:var(--hdr,0px);right:0;bottom:0;z-index:60;width:min(720px,100vw);background:rgba(10,14,27,.97);border-left:1px solid var(--line2);
   box-shadow:-30px 0 80px rgba(0,0,0,.6);display:flex;flex-direction:column;transform:translateX(104%);transition:transform .38s cubic-bezier(.2,.8,.2,1)}
 html.drawer-open .drawer{transform:none}
 html.drawer-open .drawer-back{opacity:1}
@@ -287,6 +311,7 @@ details.det{margin-top:8px}details.det summary{cursor:pointer;color:var(--cyan);
   .copy{width:100%}
 }
 @media(max-width:760px){
+  .est{gap:8px;padding:3px 10px}.est .er,.est .el .l2{display:none}.est .ev{font-size:17px}
   .hlabel,.brand-txt{display:none}
   .wli{grid-template-columns:1fr 4.8em}
   .wli input{grid-column:1/-1;order:3}
@@ -298,5 +323,6 @@ details.det{margin-top:8px}details.det summary{cursor:pointer;color:var(--cyan);
   .lab-li .m:nth-child(2)::before{content:"Range width ";color:var(--ink3);font-weight:400}
   .src dl{grid-template-columns:7em 1fr}
   .inlist .d{display:none}
+  .themes{grid-template-columns:1fr}
   .dg-wrap svg{max-height:none}
 }

@@ -22,6 +22,7 @@ import { createTraces } from "./CircuitTraces.js";
 import { createCore } from "./QuantumCore.js";
 import { createDataStream } from "./DataStream.js";
 import { createEffects } from "./Effects.js";
+import { createBurst } from "./Burst.js";
 
 const cfg = window.SCENE_CONFIG;
 const PR = window.ScrollProgress;
@@ -65,6 +66,11 @@ export function start(host) {
   const parts = [createEffects(ctx), createOutlet(ctx), createPlug(ctx), createTraces(ctx), createCore(ctx), createDataStream(ctx)];
   const [effects, , , , , data] = parts;
   parts.forEach((p) => scene.add(p.group));
+  // the finale: an explosion of light when the page turns to "Sources" (see Burst.js)
+  const burst = createBurst(ctx);
+  scene.add(burst.group, burst.light);
+  const burstAt = cfg.burstAt ?? 0.94;
+  let armed = true, reveal = 0;
   if (window.__sceneData) data.setPrices(window.__sceneData);
   addEventListener("scene:data", (e) => { data.setPrices(e.detail); dirty = true; });
 
@@ -108,6 +114,7 @@ export function start(host) {
     renderer.setSize(innerWidth, innerHeight);
     if (composer) { composer.setSize(innerWidth, innerHeight); bloom.resolution.set(innerWidth / 2, innerHeight / 2); }
     effects.resize();
+    burst.resize();
     dirty = true;
   }
   addEventListener("resize", resize);
@@ -134,10 +141,16 @@ export function start(host) {
     const wantShift = innerWidth >= 900 && !reduced ? dir * cfg.focalShift : 0;
     const prevShift = shift;
     shift += (wantShift - shift) * Math.min(1, dt * 2.2);
+    // fire the burst once each time the page reaches Sources; re-arm when scrolling back
+    if (!reduced && armed && target >= burstAt) { burst.trigger(now); armed = false; }
+    if (target < burstAt - 0.03) armed = true;
+    const prevReveal = reveal, wantReveal = target >= burstAt && !reduced ? 1 : 0;
+    reveal += (wantReveal - reveal) * Math.min(1, dt * (wantReveal ? 1.1 : 2.5));
+    if (Math.abs(wantReveal - reveal) < 1e-3) reveal = wantReveal;
     mouse.cx += (mouse.x - mouse.cx) * Math.min(1, dt * 3);
     mouse.cy += (mouse.y - mouse.cy) * Math.min(1, dt * 3);
 
-    const moving = dirty || Math.abs(story - prev) > 1e-5 || Math.abs(shift - prevShift) > 1e-4 ||
+    const moving = dirty || burst.active || reveal !== prevReveal || Math.abs(story - prev) > 1e-5 || Math.abs(shift - prevShift) > 1e-4 ||
       (parallaxOn && (Math.abs(mouse.x - mouse.cx) > 1e-3 || Math.abs(mouse.y - mouse.cy) > 1e-3));
     const idleFps = reduced ? 0 : cfg.idleFps[quality.tier];
     const idleDue = idleFps > 0 && now - lastIdle > 1000 / idleFps;
@@ -153,9 +166,13 @@ export function start(host) {
     camera.lookAt(L);
     const w = innerWidth, h = innerHeight;
     camera.setViewOffset(w, h, shift * w, 0, w, h);
+    burst.update(f, camera);
+    // after the blast the haze thins, so the whole machine stays visible on the last page
+    scene.fog.density = 0.03 - 0.017 * reveal;
+    renderer.toneMappingExposure = 1.05 + 0.55 * burst.level + 0.1 * reveal;
 
     const t0 = performance.now();
-    if (composer) { bloom.strength = 0.55 + 0.7 * effects.flash; composer.render(); }
+    if (composer) { bloom.strength = 0.55 + 0.7 * effects.flash + 1.5 * burst.level; composer.render(); }
     else renderer.render(scene, camera);
     // adaptive quality: if frames get slow, step down a tier
     // (skip the first frames: they include one-time shader compilation)

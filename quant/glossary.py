@@ -16,7 +16,10 @@ HELP = {
     "weight": "How many percentage points of expected return the model adds when this input is one 'standard "
               "deviation' above its usual level (a typical-sized move). Positive: high values are bullish.",
     "t_stat": "How confident the fit is that the weight isn't zero. Roughly, beyond +2 or -2 is meaningful.",
-    "ridge": "Shrinks all weights toward zero to avoid over-fitting the past. Higher = more cautious weights.",
+    "ridge": "Shrinks all weights toward zero so the forecast stays near the long-run average unless the evidence is "
+             "strong. With many inputs, some patterns in the past are just coincidence; shrinking keeps them from "
+             "swinging the forecast. In honest replays across all tickers, strong shrinkage gave smaller misses "
+             "(narrower ranges) and slightly better results than barely shrinking.",
     "zscore": "How unusual today's value is: 0 is average, +1 is a typical high, +2 is rare.",
     "percentile": "Where today's value ranks in its own history. 90 means higher than 90% of past months.",
     "backtest": "Replays history month by month. Each month the model is fit only on data that was public "

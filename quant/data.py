@@ -137,8 +137,28 @@ def fetch_noaa(series: Series, refresh: bool = False) -> pd.Series:
     return s
 
 
+def fetch_frbsf(series: Series, refresh: bool = False) -> pd.Series:
+    """San Francisco Fed Daily News Sentiment Index (an Excel file, sheet "Data": date, value)."""
+    key = series.fred_id
+    if not refresh and (cached := _read_cache(key)) is not None:
+        return cached
+    url = series.csv_url
+    r = _get(url)
+    df = pd.read_excel(io.BytesIO(r.content), sheet_name="Data")
+    s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values,
+                  index=pd.to_datetime(df.iloc[:, 0]), name=key).dropna()
+    if s.empty:
+        raise ValueError(f"SF Fed returned no data for {key}")
+    _write_cache(key, s, url)
+    return s
+
+
 def fetch_series(series: Series, refresh: bool = False) -> pd.Series:
-    return fetch_noaa(series, refresh) if series.source == "noaa" else fetch_fred(series, refresh)
+    if series.source == "noaa":
+        return fetch_noaa(series, refresh)
+    if series.source == "frbsf":
+        return fetch_frbsf(series, refresh)
+    return fetch_fred(series, refresh)
 
 
 def _price_key(ticker: str) -> str:
