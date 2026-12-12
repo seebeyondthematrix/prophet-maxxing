@@ -86,6 +86,9 @@ jobs:
       - name: Check browser math matches Python
         run: node tests/check_engine.js
 
+      - name: Build the leaderboard (every ticker's forecast, with the page's own engine)
+        run: node scripts/board.js site
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v4

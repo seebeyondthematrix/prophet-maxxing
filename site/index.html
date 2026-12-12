@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070d">
 <meta name="color-scheme" content="dark">
-<title>Econ vs. Markets</title>
+<title>prophet-maxxing</title>
 <meta name="description" content="A step-by-step statistics experiment: can public economic data like inflation, jobs and interest rates predict where a stock or index goes next? Honest backtests, plain-English explanations, every source linked.">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
@@ -24,7 +24,7 @@
 
 <header class="hdr">
   <div class="hdr-row wrap">
-    <a class="brand" href="#intro"><span class="brand-dot"></span><span class="brand-txt">Econ vs. Markets</span></a>
+    <a class="brand" href="#intro"><span class="brand-dot"></span><span class="brand-txt">prophet-maxxing</span></a>
     <div class="search" id="searchBox">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search tickers or names"
@@ -33,6 +33,7 @@
     </div>
     <div class="horizon"><span class="hlabel">Look ahead</span>
       <div class="seg" role="group" aria-label="How far ahead" id="horizons"></div><span id="hzTip"></span></div>
+    <button type="button" class="methodBtn" data-drawer="method" title="The full calculation, in detail, ready to copy"><span class="full">How it's calculated</span><span class="short">Method</span></button>
   </div>
   <div class="navrow wrap"><nav class="selectors" id="selectors" aria-label="Chapters"></nav>
     <button type="button" class="est" id="est" title="Today's estimate. Click for the full answer." aria-live="polite"></button></div>
@@ -49,6 +50,7 @@
   <section id="forecast" class="page" aria-labelledby="h-forecast"><div class="pin"></div></section>
   <section id="test" class="page" aria-labelledby="h-test"><div class="pin"></div></section>
   <section id="range" class="page" aria-labelledby="h-range"><div class="pin"></div></section>
+  <section id="board" class="page" aria-labelledby="h-board"><div class="pin"></div></section>
   <section id="lab" class="page" aria-labelledby="h-lab"><div class="pin"></div></section>
   <section id="diagram" class="page" aria-labelledby="h-diagram"><div class="pin"></div></section>
   <section id="sources" class="page" aria-labelledby="h-sources"><div class="pin"></div></section>

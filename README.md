@@ -1,4 +1,4 @@
-# Econ vs. markets
+# prophet-maxxing
 
 A web page that tests whether 37 economic measurements (inflation, jobs, rates, growth, credit, market stress,
 news sentiment, weather)
@@ -19,7 +19,7 @@ The site is public to anyone who has the link.
 
 ## Open it
 
-https://seebeyondthematrix.github.io/econ-quant-dashboard/
+https://seebeyondthematrix.github.io/prophet-maxxing/
 
 Add `#AAPL/6` to the address to open a specific ticker and horizon.
 
@@ -57,6 +57,12 @@ Edit `config.json` on GitHub (pencil icon), commit, and the site rebuilds itself
 1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 2. **Actions** tab: if asked, enable workflows. Then run **Update data and site** once.
 
+## How it's calculated (copyable)
+
+The **How it's calculated** button at the top opens the complete method (data, publication delays, z-scores,
+the luck test, ridge weights, the honest replay, the range math, the leaderboard, what was tried, limitations)
+filled in with the current ticker's numbers, with one-click **Copy** (Markdown) and **Download .md**.
+
 ## The walkthrough
 
 The buttons at the top jump to a chapter; links like `?t=AAPL&h=6#range` open a ticker, horizon and page
@@ -73,6 +79,7 @@ directly. Details (tables, sliders, full lists) open in a side panel so the page
 | 6 · The answer | Best guess, middle-half and 8-in-10 ranges, chance of a gain, and why ranges are wide. |
 | 7 · The honest test | The walk-forward replay, growth of $1. Panel: full scorecard and month-by-month decisions. |
 | 8 · How sure can we be? | How the range comes from past misses, and the stress-aware range. |
+| Leaderboard | Every ticker's best guess vs the market (SPY), each from its own model. Panels: full sortable table; a ticker × input grid of which inputs pass for which ticker. |
 | 9 · Variable Lab | Extra variables with shorter histories, and the ticker's own price trend. Panel: switch them into the model. |
 | The big picture | An interactive diagram of the whole flow, from sources to answer, reflecting every toggle. |
 | Sources | Where every number comes from. Panel: every series, file and publication delay. |
@@ -127,6 +134,7 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `quant/`: data download (FRED, NOAA, Yahoo) and pull log, transforms, statistics, plain-English glossary
 - `quant/lab.py`: scoring for Variable Lab candidates
 - `site/scene/Burst.js`: the explosion of light when the page reaches Sources
+- `scripts/board.js`: builds `site/board.json`, every ticker's forecast, using `site/engine.js` (run in CI after `build.py`)
 - `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `diagram.js` for the flow diagram, `style.css`)
 - `site/scene/`: the 3D scene (Three.js). `config.js` holds the pages, chapters, story stages and camera path in one place; `progress.js` does the page flicking; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it
 - `tests/`: Python unit tests, and `check_engine.js`, which confirms the browser math matches Python
