@@ -80,6 +80,17 @@ html[data-side=left] #scrim .l,html[data-side=right] #scrim .r,html[data-side=ce
 .est{flex:none;display:flex;align-items:center;gap:12px;font:inherit;color:var(--ink);text-align:left;background:rgba(63,230,255,.06);
   border:1px solid rgba(63,230,255,.28);border-radius:12px;padding:4px 12px;margin:0 0 6px;cursor:pointer;transition:box-shadow .35s,border-color .35s,background .35s}
 .est:hover{background:rgba(63,230,255,.12)}
+.navrow{position:relative}
+.inuse{flex:none;font:inherit;font-size:13px;color:var(--ink2);background:rgba(148,118,238,.08);border:1px solid rgba(148,118,238,.35);border-radius:12px;
+  padding:9px 12px;margin:0 0 6px;cursor:pointer;white-space:nowrap}
+.inuse b{color:var(--ink);font-size:15px}.inuse .car{color:var(--ink3);margin-left:2px}
+.inuse:hover,.inuse[aria-expanded=true]{background:rgba(148,118,238,.18);color:var(--ink)}
+.inuse:empty{display:none}
+.inuse-pop{position:absolute;right:0;top:calc(100% + 2px);z-index:45;width:min(560px,calc(100vw - 24px));max-height:min(70vh,560px);overflow:auto;
+  background:#0d1324;border:1px solid var(--line2);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.6);padding:14px 16px}
+.inuse-pop .iu-h{font-size:15px;margin-bottom:8px}.inuse-pop .iu-h span{color:var(--ink3);font-size:13px}
+.inuse-pop table{font-size:13.5px}.inuse-pop td,.inuse-pop th{padding:6px 8px}
+.inuse-pop .small{color:var(--ink3);font-size:12.5px;margin:8px 0}
 .est:empty{display:none}
 .est .el{font-size:10.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;line-height:1.25}
 .est .el b{color:var(--ink2);font-weight:600}
@@ -326,7 +337,7 @@ details.det{margin-top:8px}details.det summary{cursor:pointer;color:var(--cyan);
 }
 @media(max-width:760px){
   .methodBtn{padding:6px 10px;font-size:13px;order:2}.hdr-row .search{order:1;flex:1 1 160px}.hdr-row .horizon{order:3}.methodBtn .full{display:none}.methodBtn .short{display:inline}.horizon .hlabel{display:none}
-  .est{gap:8px;padding:3px 10px}.est .er,.est .el .l2{display:none}.est .ev{font-size:17px}
+  .est{gap:8px;padding:3px 10px}.est .el{display:none}.est .ed{min-width:0}.est .ed:empty{display:none}.navrow{gap:6px}.est{padding:5px 9px}.inuse{padding:6px 9px;font-size:12px}.inuse .iu-x{display:none}.inuse b{font-size:13px}.est .ev{font-size:17px}
   .hlabel,.brand-txt{display:none}
   .wli{grid-template-columns:1fr 4.8em}
   .wli input{grid-column:1/-1;order:3}

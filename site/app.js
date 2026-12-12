@@ -923,7 +923,6 @@ function updateEst(preview = null) {
   el.classList.toggle("preview", preview !== null);
   el.innerHTML = `<span class="el">Today's estimate<br><b>${esc(S.target)}</b><span class="l2"> · next ${hz()}</span></span>
     <span class="ev ${cls(exp)}">${sgn(exp)}</span>
-    <span class="er">half the time <b>${sgn(fc.lo50, 0, "")} to ${sgn(fc.hi50, 0)}</b><br>8 in 10: <b>${sgn(fc.lo80, 0, "")} to ${sgn(fc.hi80, 0)}</b></span>
     <span class="ed ${cls(d)}">${Math.abs(d) >= 0.05 ? (d > 0 ? "▲ " : "▼ ") + Math.abs(d).toFixed(1) : ""}</span>`;
   el.setAttribute("aria-label", `Today's estimate for ${S.target}, next ${hz()}: ${sgn(exp)}. Open the full answer.`);
   if (Math.abs(d) >= 0.05) {
@@ -931,6 +930,35 @@ function updateEst(preview = null) {
     estTimer = setTimeout(() => el.classList.remove("bump"), 2600);
   }
   if (preview === null) estLast = { key, exp };
+  updateInUse();
+}
+
+// ---------- "inputs in use": how many variables feed this ticker's forecast, and which ----------
+function inUse() {
+  const ids = pool(), w = activeWeights(), fc = R.fc;
+  return ids.map((c, j) => ({ c, w: w[j], v: fc.contrib[j], z: fc.z[j], p: pOf(c) })).filter((i) => inModel(i.c));
+}
+function updateInUse() {
+  const b = $("#inUse"); if (!b || !R) return;
+  const n = inUse().length, N = pool().length;
+  b.innerHTML = `<b>${n}</b><span class="iu-x"> of ${N}</span> inputs<span class="iu-x"> in use</span> <span class="car">▾</span>`;
+  b.setAttribute("aria-label", `${n} of ${N} inputs feed the ${S.target} forecast. Show which.`);
+  if (!$("#inUsePop").hidden) renderInUse();
+}
+function renderInUse() {
+  const items = inUse().sort((a, b) => Math.abs(b.v || 0) - Math.abs(a.v || 0)), N = pool().length;
+  const why = S.manualOn ? "using your own weights" : S.mode === "sel" ? `passed the luck test for ${esc(S.target)}, ${hz()} ahead` : "all inputs, shrunk";
+  $("#inUsePop").innerHTML = `<div class="iu-h"><b>${items.length} of ${N}</b> feed ${esc(S.target)}'s forecast <span>(${why})</span></div>
+    ${items.length ? `<table><thead><tr><th>Input</th><th>Theme</th><th class="n">Today</th><th class="n">Weight</th><th class="n">Push</th></tr></thead><tbody>
+      ${items.map((i) => `<tr title="${esc(meta(i.c)?.plain || "")}"><td>${esc(nameOf(i.c))}</td><td class="small">${esc(themeOf(i.c))}</td><td class="n">${sgn(i.z, 1, "")}</td><td class="n">${sgn(i.w, 2, "")}</td><td class="n ${cls(i.v)}">${sgn(i.v, 2, "")}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="small">None passed for ${esc(S.target)}, so the forecast is just its long-run average.</p>`}
+    <p class="small">"Today" is how unusual the input is (z-score); push = weight × today, in points. ${N - items.length} other inputs aren't used for this ticker.</p>
+    <div class="row"><button type="button" class="more" data-drawer="weights">Weights</button><button type="button" class="more" data-drawer="matrix">Compare tickers</button></div>`;
+}
+function toggleInUse(open) {
+  const pop = $("#inUsePop"), on = open ?? pop.hidden;
+  if (on) renderInUse();
+  pop.hidden = !on; $("#inUse").setAttribute("aria-expanded", String(on));
 }
 
 function refresh() {
@@ -951,7 +979,7 @@ function loadLab() {
 // shared controls on the pages (delegated, so re-rendering pages keeps them working)
 document.addEventListener("click", (e) => {
   const d = e.target.closest("[data-drawer]");
-  if (d) { openDrawer(d.dataset.drawer); return; }
+  if (d) { toggleInUse(false); openDrawer(d.dataset.drawer); return; }
   const bf = e.target.closest?.(".boardSeg button");
   if (bf) { S.boardFilter = bf.dataset.bf; PAGE.board(); PR.layout(); pendingDraw.add("board"); drawPage("board"); if (drawerOpen === "board" || drawerOpen === "matrix") redrawDrawer(); return; }
   const m = e.target.closest(".modeSeg button");
@@ -1049,6 +1077,9 @@ async function init() {
   $("#hzTip").innerHTML = tip("horizon");
   $("#horizons").innerHTML = D.horizons.map((h) => `<button data-h="${h}" class="${h === S.h ? "on" : ""}">${h} mo</button>`).join("");
   $("#est").onclick = () => goTo("forecast");
+  $("#inUse").onclick = (e) => { e.stopPropagation(); toggleInUse(); };
+  document.addEventListener("click", (e) => { if (!e.target.closest("#inUsePop, #inUse")) toggleInUse(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") toggleInUse(false); });
   $("#horizons").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; S.h = +b.dataset.h; S.manualOn = false; $$("#horizons button").forEach((x) => x.classList.toggle("on", x === b)); refresh(); };
   const q = $("#q");
   q.onfocus = () => openResults(true);

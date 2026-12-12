@@ -36,7 +36,9 @@
     <button type="button" class="methodBtn" data-drawer="method" title="The full calculation, in detail, ready to copy"><span class="full">How it's calculated</span><span class="short">Method</span></button>
   </div>
   <div class="navrow wrap"><nav class="selectors" id="selectors" aria-label="Chapters"></nav>
-    <button type="button" class="est" id="est" title="Today's estimate. Click for the full answer." aria-live="polite"></button></div>
+    <button type="button" class="inuse" id="inUse" aria-haspopup="true" aria-expanded="false" title="Which variables feed this ticker's forecast"></button>
+    <button type="button" class="est" id="est" title="Today's estimate. Click for the full answer." aria-live="polite"></button>
+    <div class="inuse-pop" id="inUsePop" hidden></div></div>
   <div class="charge" aria-hidden="true"><span id="charge"></span></div>
 </header>
 
