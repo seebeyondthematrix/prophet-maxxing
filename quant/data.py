@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pandas as pd
 import requests
@@ -153,11 +154,77 @@ def fetch_frbsf(series: Series, refresh: bool = False) -> pd.Series:
     return s
 
 
+def _fred_part(fred_id: str, refresh: bool, release_lag_days: int = 0) -> pd.Series:
+    """A FRED series used as an ingredient, re-dated to when each value was published."""
+    s = fetch_fred(Series(fred_id, fred_id, "", "", "level", 0, ""), refresh)
+    s.index = s.index + pd.Timedelta(days=release_lag_days)
+    return s
+
+
+def _combine(parts: list[pd.Series], how) -> pd.Series:
+    """Line up ingredients on every publication date, carrying the last known value forward."""
+    df = pd.concat(parts, axis=1).sort_index().ffill().dropna()
+    return how(*[df.iloc[:, i] for i in range(df.shape[1])])
+
+
+# Series built from FRED ingredients. Dates are publication dates: the Fed's H.4.1 balance sheet
+# (Wednesday values) comes out Thursday; the effective fed funds rate the next business day.
+DERIVED = {
+    "POLICY_GAP": lambda r: _combine([_fred_part("DGS2", r), _fred_part("DFF", r, 1)], lambda y2, ff: y2 - ff),
+    "ECB_GAP": lambda r: _combine([_fred_part("ECBDFR", r), _fred_part("DFF", r, 1)], lambda ecb, ff: ecb - ff),
+    # Billions of dollars: WALCL and WTREGEN are in millions, RRPONTSYD in billions.
+    "NET_LIQ": lambda r: _combine([_fred_part("WALCL", r, 1), _fred_part("RRPONTSYD", r), _fred_part("WTREGEN", r, 1)],
+                                  lambda bs, rrp, tga: bs / 1000 - rrp - tga / 1000),
+}
+
+
+def fetch_calc(series: Series, refresh: bool = False) -> pd.Series:
+    key = series.fred_id
+    if not refresh and (cached := _read_cache(key)) is not None:
+        return cached
+    s = DERIVED[key](refresh).rename(key).round(6)
+    if s.empty:
+        raise ValueError(f"no data for computed series {key}")
+    _write_cache(key, s, series.fred_url)
+    return s
+
+
+# CFTC Traders in Financial Futures: positions as of Tuesday, published Friday.
+_CFTC_CONTRACT = {"COT_SPX_LEV": "E-MINI S&P 500"}
+
+
+def fetch_cftc(series: Series, refresh: bool = False) -> pd.Series:
+    """Leveraged funds' net position as % of open interest, dated by publication (Tuesday + 3 days)."""
+    key = series.fred_id
+    if not refresh and (cached := _read_cache(key)) is not None:
+        return cached
+    contract = _CFTC_CONTRACT[key]
+    cols = "report_date_as_yyyy_mm_dd,lev_money_positions_long,lev_money_positions_short,open_interest_all"
+    query = {"$select": cols, "$where": f"contract_market_name='{contract}'",
+             "$order": "report_date_as_yyyy_mm_dd", "$limit": "50000"}
+    url = f"{series.csv_url}?{urlencode(query)}"  # encodes the '&' in "S&P"
+    df = pd.DataFrame(_get(url).json())
+    for c in cols.split(",")[1:]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df = df.groupby("report_date_as_yyyy_mm_dd").sum(numeric_only=True)
+    net = (df["lev_money_positions_long"] - df["lev_money_positions_short"]) / df["open_interest_all"] * 100
+    net.index = pd.to_datetime(net.index) + pd.Timedelta(days=3)
+    s = net.dropna().round(4).rename(key)
+    if s.empty:
+        raise ValueError(f"CFTC returned no data for {key}")
+    _write_cache(key, s, url)
+    return s
+
+
 def fetch_series(series: Series, refresh: bool = False) -> pd.Series:
     if series.source == "noaa":
         return fetch_noaa(series, refresh)
     if series.source == "frbsf":
         return fetch_frbsf(series, refresh)
+    if series.source == "calc":
+        return fetch_calc(series, refresh)
+    if series.source == "cftc":
+        return fetch_cftc(series, refresh)
     return fetch_fred(series, refresh)
 
 

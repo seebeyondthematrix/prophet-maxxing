@@ -29,13 +29,14 @@ class Series:
     plain_english: str
     sign_hint: str = ""  # what people usually expect, for the tooltip
     frequency: str = "Monthly"
-    source: str = "fred"          # "fred", "noaa" or "frbsf"
+    source: str = "fred"          # "fred", "noaa", "frbsf", "calc" (built from FRED series) or "cftc"
     download_url: str = ""        # overrides the FRED CSV link
     page_url: str = ""            # overrides the FRED series page
 
     @property
     def source_name(self) -> str:
-        return {"fred": "FRED", "noaa": "NOAA", "frbsf": "SF Fed"}.get(self.source, self.source.upper())
+        return {"fred": "FRED", "noaa": "NOAA", "frbsf": "SF Fed", "calc": "FRED (computed)",
+                "cftc": "CFTC"}.get(self.source, self.source.upper())
 
     @property
     def fred_url(self) -> str:
@@ -243,15 +244,55 @@ LAB_CANDIDATES += [
                             frequency="Weekly")),
 ]
 
+# Candidates carried over from the Rates Terminal dashboard. "calc" series are built from FRED
+# series in quant/data.py (DERIVED); "cftc" is the CFTC's public Traders in Financial Futures report.
+_CFTC_TFF = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
+LAB_CANDIDATES += [
+    ("Real economy", Series("GACDFSA066MSFRBPHI", "Philly Fed factory survey", "Federal Reserve Bank of Philadelphia",
+                            "https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey",
+                            "level", 0,
+                            "Share of Philadelphia-area factories reporting better business minus worse. Tracks the ISM "
+                            "factory survey closely and comes out mid-month, before the month ends.")),
+    ("Rates", Series("POLICY_GAP", "Market-expected Fed moves", "Federal Reserve Bank of St. Louis (from Treasury yields)",
+                     "https://fred.stlouisfed.org/series/DGS2", "level", 0,
+                     "2-year Treasury yield minus the Fed's overnight rate. Below zero = the bond market expects rate "
+                     "cuts; above zero = hikes.", frequency="Daily", source="calc",
+                     page_url="https://fred.stlouisfed.org/series/DGS2")),
+    ("Rates", Series("DFII10", "Real 10-year yield", "U.S. Treasury via the Federal Reserve",
+                     "https://www.federalreserve.gov/releases/h15/", "level", 0,
+                     "The 10-year yield after expected inflation (from inflation-protected bonds). Higher real yields "
+                     "make future profits worth less today. Starts in 2003, so it shortens the history.",
+                     frequency="Daily")),
+    ("Money and credit", Series("NET_LIQ", "Fed net liquidity", "Board of Governors of the Federal Reserve",
+                                "https://www.federalreserve.gov/releases/h41/", "yoy", 0,
+                                "The Fed's balance sheet minus reverse-repo and the Treasury's cash account, vs. a year "
+                                "ago: roughly how much Fed money is out in markets. Starts in 2003.",
+                                frequency="Weekly", source="calc", page_url="https://fred.stlouisfed.org/series/WALCL")),
+    ("Market stress", Series("COT_SPX_LEV", "Hedge funds' S&P futures bets", "Commodity Futures Trading Commission",
+                             "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm", "level", 0,
+                             "Leveraged funds' net long position in E-mini S&P 500 futures, as a share of all open "
+                             "contracts. Extremes often reverse. Starts in mid-2006.",
+                             frequency="Weekly", source="cftc", download_url=_CFTC_TFF,
+                             page_url="https://publicreporting.cftc.gov/stories/s/r4w3-av2u")),
+    ("Rates", Series("ECB_GAP", "Europe vs. U.S. rates", "European Central Bank and Federal Reserve via FRED",
+                     "https://fred.stlouisfed.org/series/ECBDFR", "level", 0,
+                     "ECB deposit rate minus the Fed's overnight rate. Moves money between the euro and the dollar.",
+                     frequency="Daily", source="calc", page_url="https://fred.stlouisfed.org/series/ECBDFR")),
+    ("Prices", Series("DEXJPUS", "Yen vs. dollar", "Board of Governors of the Federal Reserve",
+                      "https://www.federalreserve.gov/releases/h10/", "yoy", 0,
+                      "Yen per dollar vs. a year ago. Up = weaker yen, which tends to help Japanese exporters.",
+                      frequency="Daily")),
+]
+
 # Themes the page uses to group the model's inputs (any input not listed goes under "Other").
 THEMES: list[tuple[str, str, list[str]]] = [
     ("Prices", "how fast things are getting more expensive", ["CPIAUCSL", "PCEPILFE", "MICH", "DCOILWTICO", "PCOPPUSDM", "DTWEXBGS"]),
     ("Jobs", "how easy it is to find and keep work", ["PAYEMS", "UNRATE", "ICSA", "SAHMREALTIME", "AWHMAN", "JTSJOL"]),
-    ("Interest rates", "what borrowing costs, short and long term", ["FEDFUNDS", "T10Y2Y", "T10Y3M", "DGS10", "T10YIE"]),
-    ("Business activity", "how much factories and companies are producing and planning", ["GDPC1", "INDPRO", "CFNAI", "NEWORDER", "RECPROUSM156N", "WEI"]),
+    ("Interest rates", "what borrowing costs, short and long term", ["FEDFUNDS", "T10Y2Y", "T10Y3M", "DGS10", "T10YIE", "POLICY_GAP", "DFII10", "ECB_GAP"]),
+    ("Business activity", "how much factories and companies are producing and planning", ["GDPC1", "INDPRO", "CFNAI", "NEWORDER", "RECPROUSM156N", "WEI", "GACDFSA066MSFRBPHI"]),
     ("Shoppers and homes", "what households are buying and building", ["RSAFS", "HOUST", "PERMIT"]),
-    ("Money and credit", "how much money is around and how easy it is to borrow", ["M2SL", "TOTALSL", "DRTSCILM", "BAA10Y", "AAA10Y", "DEXUSEU"]),
-    ("Market stress", "how nervous investors and lenders are", ["VIXCLS", "NFCI", "STLFSI4"]),
+    ("Money and credit", "how much money is around and how easy it is to borrow", ["M2SL", "TOTALSL", "DRTSCILM", "BAA10Y", "AAA10Y", "DEXUSEU", "DEXJPUS", "NET_LIQ"]),
+    ("Market stress", "how nervous investors and lenders are", ["VIXCLS", "NFCI", "STLFSI4", "COT_SPX_LEV"]),
     ("News and mood", "how people and newspapers feel about the economy", ["UMCSENT", "NEWS_SENT", "USEPUINDXM", "EMVOVERALLEMV"]),
     ("Weather", "how unusual U.S. temperature and rain are for the time of year", ["US_TEMP", "US_RAIN"]),
 ]
