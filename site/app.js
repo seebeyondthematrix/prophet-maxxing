@@ -125,7 +125,7 @@ function compute() {
 // themes (from data.json, set in quant/catalog.py)
 const themes = () => D.themes || [];
 const themeOf = (c) => themes().find(([, , l]) => l.includes(c))?.[0] || (D.X[c] ? "Other" : "Added in the Lab");
-const CAP = 12;   // most rows a chart on a page shows; the side panels show everything
+const CAP = 12, ECO_CAP = 10;   // most rows a chart on a page shows; the side panels show everything
 const gaugeWord = (r) => (r < 0.85 ? "calmer than usual" : r > 1.18 ? "stormier than usual" : "about as bumpy as usual");
 
 // ---------- page shell ----------
@@ -139,7 +139,7 @@ function page(id, inner) {
   el.querySelector(".pin").innerHTML = `<div class="frame"><div class="copy">${inner}</div></div>`;
 }
 const stepL = (n, t) => `<p class="step">${n ? `Step ${n} · ` : ""}${esc(t)}</p>`;
-const why = (t) => `<p class="why"><b>Why this step:</b> ${t}</p>`;
+const why = (t) => `<p class="why"><b>Why it matters:</b> ${t}</p>`;
 const more = (drawer, label) => `<button type="button" class="more" data-drawer="${drawer}">${esc(label)}</button>`;
 const modeSeg = () => `<div class="seg small modeSeg" role="group" aria-label="Which inputs to use">
   <button data-mode="sel" class="${S.mode === "sel" && !S.manualOn ? "on" : ""}">Only inputs that passed</button><button data-mode="all" class="${S.mode === "all" && !S.manualOn ? "on" : ""}">All inputs, shrunk</button></div>`;
@@ -147,30 +147,43 @@ const stressTg = (label = "Stress-aware range") => `<label class="tg"><span clas
 
 const PAGE = {};
 
-// ---------- 0 · intro ----------
+// ---------- the forecast, up front ----------
+function rangeBar(fc) {
+  if (!E.ok(fc.lo80)) return "";
+  const lo = Math.min(fc.lo80, 0), hi = Math.max(fc.hi80, 0), span = (hi - lo) || 1, padv = span * 0.08;
+  const X = (v) => (((v - lo + padv) / (span + 2 * padv)) * 100).toFixed(2) + "%";
+  return `<div class="rbar" aria-hidden="true"><div class="track"><div class="axis"></div>
+      <div class="b80" style="left:${X(fc.lo80)};width:calc(${X(fc.hi80)} - ${X(fc.lo80)})"></div>
+      <div class="b50" style="left:${X(fc.lo50)};width:calc(${X(fc.hi50)} - ${X(fc.lo50)})"></div>
+      <div class="zero" style="left:${X(0)}"></div><div class="mk" style="left:${X(fc.exp)}"></div></div>
+    <div class="lbls"><span style="left:${X(fc.lo80)}">${sgn(fc.lo80, 0)}</span><span style="left:${X(0)};color:var(--ink2)">0 = no change</span><span style="left:${X(fc.hi80)}">${sgn(fc.hi80, 0)}</span></div></div>`;
+}
 PAGE.intro = () => {
-  const t = tgt(), fc = R.fc;
+  const t = tgt(), fc = R.fc, sym = esc(t.symbol), typical = E.band(fc.exp, fc.sd, 0)[0];
   page("intro", `
-    <p class="step">A statistics experiment</p>
-    <h1 class="hero-t" id="h-intro">Can the economy predict <span class="tk">${esc(t.symbol)}</span>?</h1>
+    <p class="step">Today's forecast</p>
+    <h1 class="hero-t" id="h-intro"><span class="tk">${sym}</span>, next ${hz()}</h1>
     <p class="sub">${esc(t.label)} · ${esc(t.group_name)} · last price $${fmt(t.latest_raw_value, 2)} on ${esc(t.last_obs)}</p>
-    <p class="lede">Every month, government agencies publish numbers about jobs, prices, interest rates and more. This site tests one idea:
-      <b>when those numbers look a certain way, does ${esc(t.symbol)} tend to rise or fall over the next ${hz()}?</b> Then it checks, honestly, whether the idea would have worked.</p>
-    <div class="answer"><div class="l">Today's estimate · next ${hz()}</div><div class="big ${cls(fc.exp)}">${sgn(fc.exp)}</div>
-      <div class="rng">Half the time the result lands between <b>${sgn(fc.lo50, 0)}</b> and <b>${sgn(fc.hi50, 0)}</b>; 8 times in 10, between <b>${sgn(fc.lo80, 0)}</b> and <b>${sgn(fc.hi80, 0)}</b>.</div></div>
-    <p class="cue"><i></i>Scroll to see how we got there, one step at a time. Change the ticker or how far ahead to look at the top.</p>`);
+    <div class="answer" style="margin-top:6px"><div class="l">Best guess</div><div class="big ${cls(fc.exp)}">${sgn(fc.exp)}</div></div>
+    ${rangeBar(fc)}
+    <dl class="keys">
+      <dt><i class="sw s50"></i>Half the time</dt><dd>${sgn(fc.lo50, 0)} to ${sgn(fc.hi50, 0)}</dd>
+      <dt><i class="sw s80"></i>8 times in 10</dt><dd>${sgn(fc.lo80, 0)} to ${sgn(fc.hi80, 0)}</dd>
+      <dt>Chance of a gain ${tip("prob_up")}</dt><dd>${pct(fc.probUp, 0)}</dd></dl>
+    <p>The best guess starts from ${sym}'s own long-run average and nudges it with ${N()} measurements of today's economy. The range is the part to trust most: it comes from how far off this same method really was in past tests.${Math.abs(fc.exp - typical) > 3 ? ` ${sym} swings so much that a few huge gains lift the average; the most typical single outcome is lower, about <b>${sgn(typical)}</b>.` : ""}</p>
+    <p class="cue"><i></i><span>Scroll for the price chart and how every ticker compares. <b>Signals</b> shows what's driving it; the <b>Appendix</b> explains the math in plain English.</span></p>`);
 };
 
 // ---------- 1 · the question ----------
 PAGE.question = () => {
   const sym = esc(S.target);
-  page("question", `${stepL(1, "The question")}
-    <h2 class="title" id="h-question">What exactly are we predicting?</h2>
+  page("question", `${stepL(0, "Where the price could go")}
+    <h2 class="title" id="h-question">What the forecast means for the price</h2>
     <p class="lede">A <b>return</b> is just the percent change in price. If ${sym} costs $100 today and $103 in ${hz()}, its ${S.h}-month return is +3%.</p>
     <p>That future return is the one number we try to guess. The line is ${sym}'s real price. The cone on the right is where the next ${hz()} might take it: the bright part is where it lands <b>half the time</b>, the faint part <b>8 times in 10</b>.</p>
     <div class="row"><div class="seg small" id="rangeSeg">${["5Y", "10Y", "All"].map((r) => `<button data-r="${r}" class="${r === S.range ? "on" : ""}">${r === "All" ? "All" : r.replace("Y", " years")}</button>`).join("")}</div></div>
     <div class="fig" id="heroFig"></div>
-    ${why("everything that follows is about guessing this single number, and being honest about how sure we can be.")}`);
+    `);
   $("#rangeSeg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; S.range = b.dataset.r; $$("#rangeSeg button").forEach((x) => x.classList.toggle("on", x === b)); drawHero(); };
   draws.question = drawHero;
 };
@@ -196,42 +209,32 @@ function drawHero() {
     annotations: [{ x: m1, y: at(fc.exp), text: `<b>${sgn(fc.exp)}</b>`, showarrow: false, xanchor: "left", xshift: 8, font: { color: "#8EEFFF", size: 14 } }] });
 }
 
-// ---------- 2 · ingredients ----------
-PAGE.inputs = () => {
+// ---------- signals: what goes in, and how unusual each is today ----------
+function themeGroups() {
   const ids = pool(), seen = new Set();
   const groups = themes().map(([g, d, list]) => [g, d, list.filter((c) => ids.includes(c))]).filter(([, , l]) => l.length);
   groups.forEach(([, , l]) => l.forEach((c) => seen.add(c)));
   const other = ids.filter((c) => !seen.has(c) && D.X[c]), lab = ids.filter((c) => !D.X[c]);
   if (other.length) groups.push(["Other", "extra series added in config.json", other]);
-  if (lab.length) groups.push(["Added in the Lab", "your extra variables (step 9)", lab]);
-  page("inputs", `${stepL(2, "The ingredients")}
-    <h2 class="title" id="h-inputs">What goes in?</h2>
-    <p class="lede">${N()} measurements of the economy, all free and public, in ${groups.length} themes. Hover a name for what it measures.</p>
-    <div class="themes">${groups.map(([g, d, l]) => `<div class="th"><div class="tn">${esc(g)} <span>${l.length}</span></div><div class="td">${esc(d)}</div>
-      <div class="tl">${l.map((c) => `<span title="${esc(meta(c)?.plain || "")}">${esc(nameOf(c))}</span>`).join("")}</div></div>`).join("")}</div>
-    <p>Three come from <b>reading the news</b>: computers count positive, negative and worried words in thousands of newspaper articles. Many numbers come out weeks late, so the model only uses what had actually been <b>published</b> by each date.</p>
-    ${why("a forecast can only be as good as its ingredients, and using numbers before they were public would be cheating.")}
-    ${more("sources", "Where each number comes from")}`);
-};
-
-// ---------- 3 · one common scale ----------
+  if (lab.length) groups.push(["Added in the Lab", "your extra variables (Signals: the Lab)", lab]);
+  return groups;
+}
 PAGE.unusual = () => {
-  const ids = pool(), fc = R.fc;
+  const ids = pool(), fc = R.fc, nT = themeGroups().length;
   const top = ids.map((c, j) => ({ c, z: fc.z[j] })).filter((i) => E.ok(i.z)).sort((a, b) => Math.abs(b.z) - Math.abs(a.z))[0];
-  page("unusual", `${stepL(3, "One common scale")}
-    <h2 class="title" id="h-unusual">How unusual is each one today?</h2>
-    <p class="lede">Unemployment is a percent; jobless claims are a count in the hundreds of thousands. To compare them, we ask the same question of each: <b>how far is today's reading from its own normal?</b></p>
-    <p>0 means normal. +1 means one typical swing above normal. Beyond ±2 happens only about 1 month in 20. Statisticians call this a z-score ${tip("zscore")}.</p>
+  page("unusual", `${stepL(0, "What goes in")}
+    <h2 class="title" id="h-unusual">${N()} economic numbers, and how unusual each is today</h2>
+    <p class="lede">Free, public numbers in ${nT} themes, from jobs and prices to the news and the weather, each used only from the date it was published. Each gets the same score: <b>how far is today's reading from its own normal?</b> 0 is normal; beyond ±2 happens about 1 month in 20 ${tip("zscore")}.</p>
     <div class="fig tall" id="ecoFig"></div>
-    ${ids.length > CAP ? `<p class="note">Showing the ${CAP} most unusual of ${ids.length}. All of them are in the history panel.</p>` : ""}
+    ${ids.length > ECO_CAP ? `<p class="note">Showing the ${ECO_CAP} most unusual of ${ids.length}.</p>` : ""}
     ${top ? `<p class="take">Most unusual right now: <b>${esc(nameOf(top.c))}</b>, ${fmt(Math.abs(top.z), 1)} typical swings ${top.z > 0 ? "above" : "below"} normal.</p>` : ""}
-    ${more("history", "See each input's history")}`);
+    <div class="row">${more("inputs", `All ${N()} inputs, by theme`)}${more("history", "Each input's history")}</div>`);
   draws.unusual = () => drawEco("ecoFig");
 };
 function drawEco(id) {
   const fc = R.fc, ids = pool();
   const all = ids.map((c, j) => ({ c, z: fc.z[j], used: inModel(c), last: latestOf(c) })).filter((i) => E.ok(i.z));
-  const items = (id === "ecoFig" ? all.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, CAP) : all).sort((a, b) => a.z - b.z);
+  const items = (id === "ecoFig" ? all.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, ECO_CAP) : all).sort((a, b) => a.z - b.z);
   const mk = (used) => {
     const s = items.filter((i) => i.used === used);
     return { x: s.map((i) => i.z), y: s.map((i) => nameOf(i.c)), mode: "markers", name: used ? "Used by the model" : "Left out",
@@ -242,7 +245,8 @@ function drawEco(id) {
   const lim = Math.max(3, Math.ceil(Math.max(...items.map((i) => Math.abs(i.z)))) + 0.3);
   plot(id, [mk(true), mk(false)], { showlegend: true, legend: { orientation: "h", x: 0, y: 1.0, yanchor: "bottom", font: { color: C.ink2 } }, margin: { t: 26, r: 14, b: 36, l: 8 },
     xaxis: { range: [-lim, lim], zeroline: true, zerolinewidth: 1.5, title: "← lower than usual   0 = normal   higher than usual →", dtick: 1 },
-    yaxis: { showgrid: true, categoryorder: "array", categoryarray: items.map((i) => nameOf(i.c)) },
+    // every label shown (Plotly otherwise skips some when the chart is short)
+    yaxis: { showgrid: true, categoryorder: "array", categoryarray: items.map((i) => nameOf(i.c)), tickmode: "array", tickvals: items.map((i) => nameOf(i.c)), tickfont: { size: items.length > 8 ? 11 : 12 } },
     shapes: [{ type: "rect", xref: "x", yref: "paper", x0: -1, x1: 1, y0: 0, y1: 1, fillcolor: C.band, line: { width: 0 }, layer: "below" }] });
 }
 
@@ -250,7 +254,7 @@ function drawEco(id) {
 PAGE.links = () => {
   const rows = st().corr, pass = rows.filter((r) => r.p_value < D.select_p).map((r) => r.series);
   const yrs = Math.round((st().corr[0]?.months || 0) / 12), n = D.inputs.length;
-  page("links", `${stepL(4, "Signal or luck?")}
+  page("links", `${stepL(0, "Signal or luck?")}
     <h2 class="title" id="h-links">Which ones actually matter?</h2>
     <p class="lede">For each input we look back over about ${yrs} years: when it was high, did ${esc(S.target)} do better or worse over the following ${hz()}? The strength of that pattern is the <b>correlation</b>, from −1 to +1 ${tip("correlation")}.</p>
     <p>Patterns show up by luck all the time, so each gets a <b>luck test</b>: if there were no real connection, how often would a pattern this strong appear anyway? Less than 5% of the time (p below ${D.select_p}) counts as a pass ${tip("p_value")}.</p>
@@ -271,7 +275,7 @@ PAGE.links = () => {
 // ---------- 5 · weights ----------
 PAGE.weights = () => {
   const fit = curFit(), fc = R.fc, push = fc.exp - fit.intercept;
-  page("weights", `${stepL(5, "Weighing the evidence")}
+  page("weights", `${stepL(0, "Weighing the evidence")}
     <h2 class="title" id="h-weights">Turning signals into one number</h2>
     <p class="lede">Each input in the model gets a <b>weight</b>: how many percentage points it adds to (or takes away from) the forecast when it is one typical swing above normal. The weights are learned from history ${tip("weight")}.</p>
     <p class="formula">forecast = <i>starting point</i> + the sum of ( <i>weight</i> × <i>how unusual today</i> )</p>
@@ -300,40 +304,35 @@ function drawPush(id) {
   { margin: { t: 4, r: 14, b: 34, l: 8 }, bargap: 0.35, xaxis: { title: "Points added to today's forecast (cyan raises, gold lowers)", zeroline: true, zerolinewidth: 1.5 }, yaxis: { showgrid: false } });
 }
 
-// ---------- 6 · the answer ----------
-PAGE.forecast = () => {
-  const fc = R.fc, fit = curFit();
-  const lo = Math.min(fc.lo80, 0), hi = Math.max(fc.hi80, 0), span = (hi - lo) || 1, padv = span * 0.08;
-  const X = (v) => (((v - lo + padv) / (span + 2 * padv)) * 100).toFixed(2) + "%";
-  const ok = E.ok(fc.lo80);
-  page("forecast", `${stepL(6, "The answer")}
-    <h2 class="title" id="h-forecast">Today's forecast for ${esc(S.target)}</h2>
-    <div class="answer" style="margin-top:6px"><div class="l">Best guess · next ${hz()}</div><div class="big ${cls(fc.exp)}">${sgn(fc.exp)}</div></div>
-    ${ok ? `<div class="rbar" aria-hidden="true"><div class="track"><div class="axis"></div>
-        <div class="b80" style="left:${X(fc.lo80)};width:calc(${X(fc.hi80)} - ${X(fc.lo80)})"></div>
-        <div class="b50" style="left:${X(fc.lo50)};width:calc(${X(fc.hi50)} - ${X(fc.lo50)})"></div>
-        <div class="zero" style="left:${X(0)}"></div><div class="mk" style="left:${X(fc.exp)}"></div></div>
-      <div class="lbls"><span style="left:${X(fc.lo80)}">${sgn(fc.lo80, 0)}</span><span style="left:${X(0)};color:var(--ink2)">0 = no change</span><span style="left:${X(fc.hi80)}">${sgn(fc.hi80, 0)}</span></div></div>` : ""}
-    <dl class="keys">
-      <dt><i class="sw sb"></i>Best guess</dt><dd>${sgn(fc.exp)}</dd>
-      <dt><i class="sw s50"></i>Half the time</dt><dd>${sgn(fc.lo50, 0)} to ${sgn(fc.hi50, 0)}</dd>
-      <dt><i class="sw s80"></i>8 times in 10</dt><dd>${sgn(fc.lo80, 0)} to ${sgn(fc.hi80, 0)}</dd>
-      <dt>Chance of a gain ${tip("prob_up")}</dt><dd>${pct(fc.probUp, 0)}</dd></dl>
-    ${Math.abs(fc.exp - E.band(fc.exp, fc.sd, 0)[0]) > 3 ? `<p class="take">${esc(S.target)} swings so much that a few huge gains pull the average up. The best guess is that average; the most typical single outcome is lower, about <b>${sgn(E.band(fc.exp, fc.sd, 0)[0])}</b>.</p>` : ""}
-    <p><b>Why so wide?</b> Over a few months, prices move mostly on surprises nobody can see coming. For ${esc(S.target)}, economic data explains about <b>${pct(fit.r_squared, 0)}</b> of the ups and downs ${tip("r_squared")}, which is normal for this kind of model. The range is the honest part: it comes from how far off the model really was in past tests (step 7), adjusted for how bumpy the market is right now (step 8).</p>
-    ${why("a guess without a range is misleading. The range tells you how much to trust it.")}`);
+// ---------- appendix: the whole method in plain English, and how good it is ----------
+PAGE.explain = () => {
+  const fit = curFit(), bt = R.bt, sym = esc(S.target), sc = R.stress;
+  const rows = bt.rows.filter((r) => E.ok(r.actual)), upShare = rows.length ? rows.filter((r) => r.actual > 0).length / rows.length : NaN;
+  const cov = sc.scored ? (S.stressOn ? sc.stress.coverage : sc.fixed.coverage) : NaN;
+  page("explain", `${stepL(0, "Appendix · In plain English")}
+    <h2 class="title" id="h-explain">How the math works, in four steps</h2>
+    <ol class="steps">
+      <li><span><b>Score today's economy.</b> Each of the ${N()} numbers gets a score for how unusual it is now (0 = normal).</span></li>
+      <li><span><b>Check history.</b> When a number was unusually high or low, did ${sym} tend to rise or fall afterwards? Patterns that could be luck are set aside.</span></li>
+      <li><span><b>Add it up, carefully.</b> What's left nudges ${sym}'s normal return up or down, kept small so one coincidence can't swing it.</span></li>
+      <li><span><b>Measure the error.</b> Replay history month by month without peeking at the future; the real misses set the range.</span></li></ol>
+    <h3 class="h3">Is this the best way?</h3>
+    <p>It's the standard, careful approach researchers use for this question: honest rather than clever. Fancier methods like machine learning need far more data; with about 25 years of monthly history they tend to memorize the past and do worse on new months. More economic numbers barely help either (see the Lab).</p>
+    <h3 class="h3">How accurate is it for ${sym}?</h3>
+    <p>Modestly. The economy explains about <b>${pct(fit.r_squared, 0)}</b> of ${sym}'s ups and downs over ${hz()}.${E.ok(bt.hitRate) ? ` In the honest replay it called the direction right <b>${pct(bt.hitRate, 0)}</b> of the time${E.ok(upShare) ? `, ${bt.hitRate - upShare > 0.02 ? "better than" : bt.hitRate - upShare < -0.02 ? "a little worse than" : "about the same as"} simply always guessing "up" (${pct(upShare, 0)})` : ""}.` : ""}${E.ok(cov) ? ` The 8-in-10 range held the real result <b>${pct(cov, 0)}</b> of the time (the aim is 80%).` : ""} Treat the best guess as a slight tilt; the range is the reliable part.</p>
+    <div class="row">${more("method", "The full technical version (copyable)")}</div>`);
 };
 
 // ---------- 7 · the honest test ----------
 PAGE.test = () => {
   const b0 = R.btSel.rows.length ? R.btSel : R.bt, bt = R.bt;
   if (!bt.rows.length) {
-    page("test", `${stepL(7, "The honest test")}<h2 class="title" id="h-test">Would it have worked?</h2>
+    page("test", `${stepL(0, "Appendix · Would it have worked?")}<h2 class="title" id="h-test">Would it have worked?</h2>
       <p class="empty">${esc(S.target)} doesn't have enough price history for an honest replay yet (it needs about 8 years: 3 to learn what "normal" is, then 5 to fit).</p>`);
     draws.test = null; return;
   }
   const first = monthLabel(D.months[b0.rows[0].t]);
-  page("test", `${stepL(7, "The honest test")}
+  page("test", `${stepL(0, "Appendix · Would it have worked?")}
     <h2 class="title" id="h-test">Would it have worked?</h2>
     <p class="lede">Any model can be made to fit the past. The fair test is to <b>replay history without letting it peek at the future</b>:</p>
     <ol class="steps"><li>Go back to a past month, starting in ${first}.</li>
@@ -361,7 +360,7 @@ PAGE.test = () => {
 PAGE.range = () => {
   const s = R.stress, fc = R.fc, ratio = s.gaugeNow / R.gMed;
   const wS = (([a, b]) => b - a)(E.band(fc.exp, s.sdNow, fc.z80)), wF = fc.fixedWidth;
-  page("range", `${stepL(8, "How sure can we be?")}
+  page("range", `${stepL(0, "Appendix · How sure can we be?")}
     <h2 class="title" id="h-range">Making the range honest, and tighter</h2>
     <p class="lede">Every replayed forecast missed by something. Line up those misses and you get the range: 8 in 10 of them were smaller than about <b>${fmt(fc.z80 * fc.fixedSd, 0)} points</b> either way.</p>
     <p>To tighten it we use one reliable pattern: <b>misses are bigger when prices have been jumpy lately</b>. So the range reads the last few weeks of daily price swings: wider in stormy stretches, narrower in calm ones ${tip("stress")}.</p>
@@ -401,11 +400,11 @@ PAGE.lab = () => {
     const cmp = E.compare(R.btBase, S.mode === "sel" ? R.btSel : R.btAll, S.h);
     combo = `<p class="take">With your ${plural(on.length, "Lab variable")} the honest 80% range goes from ${fmt(cmp.a.width, 1)} to ${fmt(cmp.b.width, 1)} points (${sgn(cmp.b.width - cmp.a.width, 1, "")}), on the same ${cmp.a.months} months.</p>`;
   }
-  page("lab", `${stepL(9, "Variable Lab")}
+  page("lab", `${stepL(0, "Variable Lab")}
     <h2 class="title" id="h-lab">Could more data tighten it further?</h2>
     <p class="lede">Every measurement with a full history back to 2000 is already in the model (that's why there are ${D.inputs.length}). The Lab holds <b>${LAB ? LAB.candidates.length : 6} more</b> that start later or come from the ticker's own price, each added on its own and put through the same honest replay.</p>
     ${LAB ? (rows.length ? `<div class="fig tall" id="labFig"></div>
-      <p class="take">${best && best.dw < -0.05 ? `Best here: <b>${esc(best.c.name)}</b>, ${fmt(-best.dw, 1)} points narrower (${fmt((-best.dw / best.v.w0) * 100, 0)}%). ` : "None of them tightens the range here. "}Most bars are tiny: extra variables rarely help, and reading recent bumpiness (step 8) did more than any of them.</p>`
+      <p class="take">${best && best.dw < -0.05 ? `Best here: <b>${esc(best.c.name)}</b>, ${fmt(-best.dw, 1)} points narrower (${fmt((-best.dw / best.v.w0) * 100, 0)}%). ` : "None of them tightens the range here. "}Most bars are tiny: extra variables rarely help, and reading recent bumpiness (Appendix: How sure can we be?) did more than any of them.</p>`
       : `<p class="empty">No Lab results for ${esc(S.target)} yet (it may be too new for a fair test).</p>`) : `<p class="empty">Loading the Lab…</p>`}
     ${combo}
     ${more("lab", on.length ? "Open the Lab" : "Open the Lab: add variables to the model")} ${tip("lab_width")}`);
@@ -455,14 +454,14 @@ const boardSeg = () => `<div class="seg small boardSeg" role="group" aria-label=
 
 PAGE.board = () => {
   if (!BOARD) {
-    page("board", `${stepL(0, "Leaderboard")}<h2 class="title" id="h-board">Which tickers look best right now?</h2><p class="empty">Loading every ticker's forecast…</p>`);
+    page("board", `${stepL(0, "Every ticker, compared")}<h2 class="title" id="h-board">Which tickers look best right now?</h2><p class="empty">Loading every ticker's forecast…</p>`);
     draws.board = null; loadBoard().then(() => { PAGE.board(); PR.layout(); pendingDraw.add("board"); drawPage("board"); });
     return;
   }
   const all = boardRows(), rows = boardSorted(boardFiltered(all)), spy = all.find((r) => r.s === "SPY"), top = rows[0];
   const beat = all.filter((r) => r.s !== "SPY" && E.ok(r.vs) && r.vs > 0).length;
   const avgEcon = all.length ? all.reduce((t, r) => t + Math.abs(r.econ), 0) / all.length : NaN;
-  page("board", `${stepL(0, "Leaderboard")}
+  page("board", `${stepL(0, "Every ticker, compared")}
     <h2 class="title" id="h-board">Which tickers look best right now?</h2>
     <p class="lede">The whole analysis, run <b>separately for every ticker</b>, each with its own luck test and weights (a bank and a chip maker react to the economy differently). Ranked by best guess for the next ${hz()}, against the market (SPY).</p>
     <div class="row">${boardSeg()}</div>
@@ -487,9 +486,9 @@ PAGE.board = () => {
 
 // ---------- the big picture ----------
 PAGE.diagram = () => {
-  page("diagram", `<p class="step">The big picture</p>
+  page("diagram", `<p class="step">Appendix · The big picture</p>
     <h2 class="title" id="h-diagram">How it all fits together</h2>
-    <p class="lede" style="max-width:none">Follow the data from left to right. Each row is a theme of inputs; it lights up when the model is using any of them, and thicker lines push harder. Hover or tap anything for an explanation; click a heading to jump to its step.</p>
+    <p class="lede" style="max-width:none">Follow the data from left to right. Each row is a theme of inputs; it lights up when the model is using any of them, and thicker lines push harder. Hover or tap anything for an explanation; click a heading to jump to the page that explains it.</p>
     <div class="row">${modeSeg()} ${stressTg()}
       <span class="legend"><span><i style="background:#3FE6FF"></i>raises the forecast</span><span><i style="background:#E8B65A"></i>lowers it</span><span><i style="background:#9475EE"></i>learned from history</span></span></div>
     <div class="dg-wrap" id="dgHost"></div>`);
@@ -510,7 +509,7 @@ PAGE.sources = () => {
   const fred = D.series.filter((s) => s.source === "FRED" && s.is_input), noaa = D.series.filter((s) => s.source === "NOAA"),
     sf = D.series.filter((s) => s.source === "SF Fed");
   const repo = repoUrl();
-  page("sources", `<p class="step">Check our work</p>
+  page("sources", `<p class="step">Appendix · Sources</p>
     <h2 class="title" id="h-sources">Where every number comes from</h2>
     <p class="lede">Everything is free and public, and it's all downloaded again every weekday at about 8 AM Eastern. Last update: <b>${esc(etTime(D.built_at_iso || D.built_at_utc))}</b>.</p>
     <div class="inlist">
@@ -568,6 +567,14 @@ DRAWER.sources = () => {
     ${LAB ? `<h3>Variable Lab candidates</h3>${LAB.candidates.filter((c) => !c.per_ticker).map((c) => fredCard(c, ' <span class="badge cat">Lab</span>')).join("")}` : ""}` };
 };
 
+DRAWER.inputs = () => {
+  const groups = themeGroups();
+  return { title: `All ${N()} inputs, by theme`, html: `
+    <p class="small">Hover a name for what it measures. Three come from <b>reading the news</b>: computers count positive, negative and worried words in thousands of newspaper articles. Many numbers come out weeks late, so each is used only from the date it was actually published.</p>
+    <div class="themes drawer-themes">${groups.map(([g, d, l]) => `<div class="th"><div class="tn">${esc(g)} <span>${l.length}</span></div><div class="td">${esc(d)}</div>
+      <div class="tl">${l.map((c) => `<span title="${esc(meta(c)?.plain || "")}">${esc(nameOf(c))}</span>`).join("")}</div></div>`).join("")}</div>
+    <div class="row">${more("sources", "Where each number comes from")}</div>` };
+};
 DRAWER.history = () => {
   const ids = pool();
   S.nowPick = S.nowPick && ids.includes(S.nowPick) ? S.nowPick : ids[0];
@@ -698,7 +705,7 @@ DRAWER.board = () => {
       <td class="n ${cls(r.m.exp)}">${sgn(r.m.exp)}</td><td class="n ${cls(r.vs)}">${sgn(r.vs, 1, "")}</td><td class="n">${sgn(r.lo50, 0, "")} to ${sgn(r.hi50, 0)}</td><td class="n">${pct(r.probUp, 0)}</td>
       <td class="n ${cls(r.econ)}">${sgn(r.econ, 1, "")}</td><td class="small">${r.m.top ? `${esc(nameOf(r.m.top[0]))} (${sgn(r.m.top[1], 1, "")})` : "—"}</td><td class="n">${r.m.used}</td>
       <td class="n">${pct(r.m.hit, 0)}</td><td class="n">${pct(r.m.cagr, 1)} vs ${pct(r.m.hold, 1)}</td><td class="n ${cls(r.r12)}">${sgn(r.r12, 0)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="small">"Economy's push" = best guess minus the ticker's starting point (its own long-run average). "Last 12 months" is what actually happened, not a forecast. Replay numbers come from the honest month-by-month test (step 7).</p>`,
+    <p class="small">"Economy's push" = best guess minus the ticker's starting point (its own long-run average). "Last 12 months" is what actually happened, not a forecast. Replay numbers come from the honest month-by-month test (Appendix: Would it have worked?).</p>`,
     draw() {
       $$("#drawerBody th.sortable").forEach((h) => (h.onclick = () => { S.boardSort = h.dataset.bs; redrawDrawer(); }));
       $$("#drawerBody tr[data-sym]").forEach((tr) => (tr.onclick = () => { closeDrawer(); selectTarget(tr.dataset.sym).then(() => goTo("forecast")); }));
@@ -941,7 +948,7 @@ function inUse() {
 function updateInUse() {
   const b = $("#inUse"); if (!b || !R) return;
   const n = inUse().length, N = pool().length;
-  b.innerHTML = `<b>${n}</b><span class="iu-x"> of ${N}</span> inputs<span class="iu-x"> in use</span> <span class="car">▾</span>`;
+  b.innerHTML = `<b>${n}</b><span class="iu-x"> of ${N}</span><span class="iu-l"> inputs</span><span class="iu-x"> in use</span> <span class="car">▾</span>`;
   b.setAttribute("aria-label", `${n} of ${N} inputs feed the ${S.target} forecast. Show which.`);
   if (!$("#inUsePop").hidden) renderInUse();
 }

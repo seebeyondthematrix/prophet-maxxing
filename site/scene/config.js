@@ -14,29 +14,26 @@
 window.SCENE_CONFIG = {
   // header buttons: each jumps to the first page of its chapter
   chapters: [
-    { id: "start", label: "Start" },
-    { id: "ingredients", label: "Ingredients" },
-    { id: "signals", label: "Signals" },
     { id: "forecast", label: "Forecast" },
-    { id: "board", label: "Leaderboard" },
-    { id: "lab", label: "Lab" },
-    { id: "picture", label: "Big picture" },
-    { id: "sources", label: "Sources" },
+    { id: "signals", label: "Signals" },
+    { id: "appendix", label: "Appendix" },
   ],
   pages: [
-    { id: "intro",    chapter: "start",       side: "left",   story: [0.00, 0.06] },
-    { id: "question", chapter: "start",       side: "right",  story: [0.06, 0.13] },
-    { id: "inputs",   chapter: "ingredients", side: "left",   story: [0.13, 0.21] },
-    { id: "unusual",  chapter: "ingredients", side: "right",  story: [0.21, 0.30] },
-    { id: "links",    chapter: "signals",     side: "left",   story: [0.30, 0.40] },
-    { id: "weights",  chapter: "signals",     side: "right",  story: [0.40, 0.50] },
-    { id: "forecast", chapter: "forecast",    side: "left",   story: [0.50, 0.60] },
-    { id: "test",     chapter: "forecast",    side: "right",  story: [0.60, 0.68] },
-    { id: "range",    chapter: "forecast",    side: "left",   story: [0.68, 0.74] },
-    { id: "board",    chapter: "board",       side: "right",  story: [0.74, 0.80] },
-    { id: "lab",      chapter: "lab",         side: "left",   story: [0.80, 0.86] },
-    { id: "diagram",  chapter: "picture",     side: "center", story: [0.86, 0.94] },
-    { id: "sources",  chapter: "sources",     side: "left",   story: [0.94, 1.00] },
+    // Forecast: the answer first, the price chart, then every ticker side by side
+    { id: "intro",    chapter: "forecast", side: "left",   story: [0.00, 0.07] },
+    { id: "question", chapter: "forecast", side: "right",  story: [0.07, 0.14] },
+    { id: "board",    chapter: "forecast", side: "left",   story: [0.14, 0.22] },
+    // Signals: what goes in, which inputs matter, how they're combined, and the Lab
+    { id: "unusual",  chapter: "signals",  side: "right",  story: [0.22, 0.32] },
+    { id: "links",    chapter: "signals",  side: "left",   story: [0.32, 0.42] },
+    { id: "weights",  chapter: "signals",  side: "right",  story: [0.42, 0.52] },
+    { id: "lab",      chapter: "signals",  side: "left",   story: [0.52, 0.60] },
+    // Appendix: the plain-English explanation, the track record, the range, the map, the sources
+    { id: "explain",  chapter: "appendix", side: "right",  story: [0.60, 0.70] },
+    { id: "test",     chapter: "appendix", side: "left",   story: [0.70, 0.78] },
+    { id: "range",    chapter: "appendix", side: "right",  story: [0.78, 0.86] },
+    { id: "diagram",  chapter: "appendix", side: "center", story: [0.86, 0.94] },
+    { id: "sources",  chapter: "appendix", side: "left",   story: [0.94, 1.00] },
   ],
 
   // How much scrolling each page stays pinned for, as a fraction of the screen height.

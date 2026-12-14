@@ -61,9 +61,9 @@
       <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${VI}"/></marker></defs>`);
 
     // column headings (click to jump to the step that explains each one)
-    const heads = [[10, "", "Source", "sources"], [92, "Step 2", "Theme · inputs", "inputs"], [330, "Step 3", "How unusual", "unusual"],
-      [462, "Step 4", "Luck test", "links"], [570, "Step 5", "Combined push", "weights"], [xS - 26, "", "Add up", "weights"], [872, "Step 6", "Forecast", "forecast"], [1060, "", "Answer", "forecast"]];
-    heads.forEach(([x, stp, t, nav]) => out.push(`<g data-nav="${nav}" data-tip="Jump to the step that explains this" style="cursor:pointer">
+    const heads = [[10, "", "Source", "sources"], [92, "Signals", "Theme · inputs", "unusual"], [330, "Signals", "How unusual", "unusual"],
+      [462, "Signals", "Luck test", "links"], [570, "Signals", "Combined push", "weights"], [xS - 26, "", "Add up", "weights"], [872, "Forecast", "Forecast", "intro"], [1060, "", "Answer", "intro"]];
+    heads.forEach(([x, stp, t, nav]) => out.push(`<g data-nav="${nav}" data-tip="Jump to the page that explains this" style="cursor:pointer">
       ${stp ? `<text class="hd" x="${x}" y="30" style="fill:#3FE6FF">${esc(stp)}</text>` : ""}<text class="hd" x="${x}" y="46">${esc(t)}</text></g>`));
     out.push(`<line x1="10" x2="${W - 10}" y1="58" y2="58" stroke="rgba(148,178,220,.14)"/>`);
 
@@ -127,14 +127,14 @@
 
     // learning loop underneath
     const b = bandY;
-    out.push(`<text class="hd" x="10" y="${b - 16}" data-nav="test" data-tip="Jump to the step that explains this">How the weights and the range are learned (from history only)</text>`);
+    out.push(`<text class="hd" x="10" y="${b - 16}" data-nav="test" data-tip="Jump to the page that explains this">How the weights and the range are learned (from history only)</text>`);
     out.push(node(10, b, 170, 60, "Yahoo Finance", `${m.ticker} prices`, "daily, since the 1990s",
       "Daily closing prices (adjusted for dividends and splits), turned into month-end prices."));
     out.push(node(220, b, 180, 60, "Past returns", `${m.h}-month changes`, "what we try to predict",
       `For every past month: how much ${m.ticker} rose or fell over the following ${m.h} months.`));
-    out.push(node(440, b, 200, 60, "Step 7 · Replay", `${m.months || "—"} forecasts`, "each made with past data only",
+    out.push(node(440, b, 200, 60, "Replay", `${m.months || "—"} forecasts`, "each made with past data only",
       "Goes month by month through history, refits the weights using only what was public then, and records each forecast and its miss."));
-    out.push(node(680, b, 160, 60, "Step 8 · Miss size", ok(m.missSd) ? `±${m.missSd.toFixed(1)} pts` : "—", "from the replay",
+    out.push(node(680, b, 160, 60, "Miss size", ok(m.missSd) ? `±${m.missSd.toFixed(1)} pts` : "—", "from the replay",
       "How far off the replayed forecasts usually were. This sets the width of the range."));
     out.push(node(680, b + 74, 160, 60, "Bumpiness now", ok(m.gaugeNow) ? `${m.gaugeNow.toFixed(0)}% a year` : "—", m.stressOn ? (m.gaugeNote || "") : "not used (switched off)",
       "How much the price has been swinging day to day lately. Misses tend to be bigger when it's high, so the range widens; calmer means narrower."));

@@ -68,21 +68,22 @@ filled in with the current ticker's numbers, with one-click **Copy** (Markdown) 
 The buttons at the top jump to a chapter; links like `?t=AAPL&h=6#range` open a ticker, horizon and page
 directly. Details (tables, sliders, full lists) open in a side panel so the pages stay short.
 
-| Page | What it explains |
+Three tabs: the answer first, then what drives it, then the reference material.
+
+| Tab · page | What it explains |
 | --- | --- |
-| Intro | The question, and today's answer with its ranges. |
-| 1 · The question | What a return is, with the price chart and forecast cone. |
-| 2 · The ingredients | The 37 economic inputs in 9 themes, and why publication delays matter. |
-| 3 · One common scale | How unusual each input is today (z-scores). |
-| 4 · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
-| 5 · Weighing the evidence | Weights and what's pushing today's forecast. Panel: set your own weights. |
-| 6 · The answer | Best guess, middle-half and 8-in-10 ranges, chance of a gain, and why ranges are wide. |
-| 7 · The honest test | The walk-forward replay, growth of $1. Panel: full scorecard and month-by-month decisions. |
-| 8 · How sure can we be? | How the range comes from past misses, and the stress-aware range. |
-| Leaderboard | Every ticker's best guess vs the market (SPY), each from its own model. Panels: full sortable table; a ticker × input grid of which inputs pass for which ticker. |
-| 9 · Variable Lab | Extra variables with shorter histories, and the ticker's own price trend. Panel: switch them into the model. |
-| The big picture | An interactive diagram of the whole flow, from sources to answer, reflecting every toggle. |
-| Sources | Where every number comes from. Panel: every series, file and publication delay. |
+| **Forecast** · Today's forecast | The best guess, middle-half and 8-in-10 ranges, and chance of a gain, up front. |
+| Forecast · Where the price could go | The price chart with the forecast cone. |
+| Forecast · Every ticker, compared | Every ticker's best guess vs the market (SPY), each from its own model. Panels: full sortable table; a ticker × input grid. |
+| **Signals** · What goes in | The 37 inputs and how unusual each is today (z-scores). Panels: all inputs by theme; each input's history. |
+| Signals · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
+| Signals · Weighing the evidence | Weights and what's pushing today's forecast. Panel: set your own weights. |
+| Signals · Variable Lab | Extra variables with shorter histories. Panel: switch them into the model. |
+| **Appendix** · In plain English | The method in four simple steps, whether it's the best way, and how accurate it is for the chosen ticker. |
+| Appendix · Would it have worked? | The walk-forward replay, growth of $1. Panel: full scorecard. |
+| Appendix · How sure can we be? | How the range comes from past misses, and the stress-aware range. |
+| Appendix · The big picture | An interactive diagram of the whole flow. |
+| Appendix · Sources | Where every number comes from. |
 
 ## What's in the model, and how the range was tightened
 
