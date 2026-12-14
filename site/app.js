@@ -955,9 +955,52 @@ function renderInUse() {
     <p class="small">"Today" is how unusual the input is (z-score); push = weight × today, in points. ${N - items.length} other inputs aren't used for this ticker.</p>
     <div class="row"><button type="button" class="more" data-drawer="weights">Weights</button><button type="button" class="more" data-drawer="matrix">Compare tickers</button></div>`;
 }
+// Last code change + a short change log (site/changes.json, written from git history at build time).
+let CH = null;
+const ago = (d) => {
+  const m = Math.round((Date.now() - new Date(d)) / 60000);
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60); if (h < 24) return `${h} hr ago`;
+  const dd = Math.round(h / 24); return dd < 30 ? `${dd} day${dd > 1 ? "s" : ""} ago` : etTime(d).replace(/,? \d+:\d+ [AP]M ET$/, "");
+};
+// "New" = changed since this browser last opened the log (first visit: the past 3 days).
+const SEEN_KEY = "pm.changesSeen";
+let seenAt = +localStorage.getItem(SEEN_KEY) || Date.now() - 3 * 864e5;
+const isNew = (c) => new Date(c.date) > seenAt;
+async function loadChanges() {
+  try { CH = await fetch("changes.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch { CH = null; }
+  const b = $("#upd"); if (!CH?.commits?.length) return;
+  const c = CH.commits[0], unseen = CH.commits.filter(isNew).length;
+  b.innerHTML = `<span class="dot${unseen ? "" : " old"}"></span><span class="ul">Updated </span><b>${esc(ago(c.date))}</b> <span class="car">▾</span>`;
+  b.title = `Code last changed ${etTime(c.date)} by ${c.author}.${unseen ? ` ${unseen} new since you last looked.` : ""} Click for the change log.`;
+  b.hidden = false;
+}
+function renderChanges() {
+  const cs = CH.commits, repo = CH.repo, url = (h) => repo ? `https://github.com/${repo}/commit/${h}` : null;
+  const short = (t, n = 130) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, "") + "…" : t);
+  $("#updPop").innerHTML = `<div class="uh">Last change <b>${esc(etTime(cs[0].date))}</b></div>
+    <div class="us">by ${esc(cs[0].author)} · ${cs.filter(isNew).length ? `<b>${cs.filter(isNew).length} new</b> since you last looked · ` : ""}newest first</div>
+    <ol>${cs.map((c) => {
+      const u = url(c.hash), id = c.hash.slice(0, 7);
+      return `<li class="${isNew(c) ? "new" : ""}"><div class="cm"><span class="who">${esc(c.author)}</span><span>${esc(etTime(c.date))}</span>${u ? `<a href="${u}" target="_blank" rel="noopener">${id}</a>` : `<span>${id}</span>`}</div>
+        <div class="cs">${esc(c.subject)}</div>${c.detail ? `<div class="cd">${esc(short(c.detail))}</div>` : ""}</li>`;
+    }).join("")}</ol>
+    ${repo ? `<div class="foot"><a href="https://github.com/${repo}/commits/main" target="_blank" rel="noopener">Full history on GitHub ↗</a></div>` : ""}`;
+}
+function toggleChanges(open) {
+  const pop = $("#updPop"); if (!CH) return;
+  const on = open ?? pop.hidden;
+  if (on) { renderChanges(); toggleInUse(false); }
+  else if (!pop.hidden) { // closing: everything shown now counts as seen
+    seenAt = Math.max(Date.now(), ...CH.commits.map((c) => +new Date(c.date)));
+    try { localStorage.setItem(SEEN_KEY, String(seenAt)); } catch {}
+    $("#upd .dot")?.classList.add("old");
+  }
+  pop.hidden = !on; $("#upd").setAttribute("aria-expanded", String(on));
+}
 function toggleInUse(open) {
   const pop = $("#inUsePop"), on = open ?? pop.hidden;
-  if (on) renderInUse();
+  if (on) { renderInUse(); toggleChanges(false); }
   pop.hidden = !on; $("#inUse").setAttribute("aria-expanded", String(on));
 }
 
@@ -1079,7 +1122,10 @@ async function init() {
   $("#est").onclick = () => goTo("forecast");
   $("#inUse").onclick = (e) => { e.stopPropagation(); toggleInUse(); };
   document.addEventListener("click", (e) => { if (!e.target.closest("#inUsePop, #inUse")) toggleInUse(false); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") toggleInUse(false); });
+  $("#upd").onclick = (e) => { e.stopPropagation(); toggleChanges(); };
+  document.addEventListener("click", (e) => { if (!e.target.closest("#updPop, #upd")) toggleChanges(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { toggleInUse(false); toggleChanges(false); } });
+  loadChanges();
   $("#horizons").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; S.h = +b.dataset.h; S.manualOn = false; $$("#horizons button").forEach((x) => x.classList.toggle("on", x === b)); refresh(); };
   const q = $("#q");
   q.onfocus = () => openResults(true);

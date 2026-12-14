@@ -135,6 +135,7 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `quant/lab.py`: scoring for Variable Lab candidates
 - `site/scene/Burst.js`: the explosion of light when the page reaches Sources
 - `scripts/board.js`: builds `site/board.json`, every ticker's forecast, using `site/engine.js` (run in CI after `build.py`)
+- `scripts/changelog.js`: builds `site/changes.json` from the last 25 commits (who, when, summary) for the header's "Updated" button and change log. Write a clear first line in each commit message: it is what everyone sees there.
 - `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `diagram.js` for the flow diagram, `style.css`)
 - `site/scene/`: the 3D scene (Three.js). `config.js` holds the pages, chapters, story stages and camera path in one place; `progress.js` does the page flicking; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it
 - `tests/`: Python unit tests, and `check_engine.js`, which confirms the browser math matches Python
