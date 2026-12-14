@@ -303,4 +303,7 @@ PRICE_CANDIDATES = {
               "The ticker's own return over the past 12 months. Tests whether recent winners keep winning."),
     "VOL12": ("Price trend", "12-month bumpiness",
               "How much the ticker swung month to month over the past year (annualized volatility)."),
+    "PXREL": ("Price vs history", "Price vs its 5-year average",
+              "How far above (+) or below (-) its own average price of the past 5 years the ticker trades, in %. "
+              "Tests whether a ticker that is expensive relative to its own history tends to do worse next, and a cheap one better."),
 }

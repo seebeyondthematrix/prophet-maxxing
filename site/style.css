@@ -235,6 +235,13 @@ ol.steps li{counter-increment:s;display:flex;gap:12px;margin:0 0 6px;color:var(-
 ol.steps li::before{content:counter(s);flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;
   color:var(--cyan);border:1px solid rgba(63,230,255,.5);box-shadow:0 0 10px rgba(63,230,255,.2);margin-top:1px}
 .stats{display:flex;flex-wrap:wrap;gap:6px 22px;margin:6px 0 10px}
+/* the strategy's bucket */
+.bucket{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
+.bk{font:inherit;display:flex;align-items:baseline;gap:7px;padding:6px 11px;border-radius:10px;border:1px solid rgba(63,230,255,.3);background:rgba(63,230,255,.07);color:var(--ink);cursor:pointer}
+.bk:hover{background:rgba(63,230,255,.16)}
+.bk b{font-size:15px}.bk span{font-size:13px;font-variant-numeric:tabular-nums}
+.bk .pos{color:#6ee7a8}.bk .neg{color:#f2b36b}
+.warn{font-size:13.5px;color:#f2c27a;border-left:2px solid #f2c27a;padding:4px 0 4px 10px;margin:8px 0}
 .stats div{display:flex;flex-direction:column}
 .stats .l{font-size:12px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
 .stats .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -360,7 +367,7 @@ details.det{margin-top:8px}details.det summary{cursor:pointer;color:var(--cyan);
   .methodBtn{padding:6px 10px;font-size:13px;order:2}.hdr-row .search{order:1;flex:1 1 160px}.hdr-row .horizon{order:3}.methodBtn .full{display:none}.methodBtn .short{display:inline}.horizon .hlabel{display:none}
   .est{gap:8px;padding:3px 10px}.est .el{display:none}.est .ed{min-width:0}.est .ed:empty{display:none}.navrow{gap:6px}.est{padding:5px 9px}.inuse{padding:6px 9px;font-size:12px}.inuse .iu-x{display:none}.inuse b{font-size:13px}.est .ev{font-size:17px}
   .hlabel,.brand-txt{display:none}
-  .selectors{gap:2px}.selectors .num{display:none}.selectors button{font-size:13px;padding:6px 8px}.inuse .iu-l{display:none}
+  .selectors{gap:0}.selectors .num{display:none}.selectors button{font-size:12.5px;padding:6px 6px}.navrow .inuse{display:none}
   .updBtn .ul,.updBtn .car{display:none}.updBtn{padding:6px 8px;gap:6px}.upd{order:1}.hdr-row{column-gap:10px}.hdr-row .search{flex-basis:110px;min-width:0}.upd-pop{position:fixed;left:12px;right:12px;top:auto;width:auto}
   .wli{grid-template-columns:1fr 4.8em}
   .wli input{grid-column:1/-1;order:3}

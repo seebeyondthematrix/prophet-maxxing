@@ -68,14 +68,18 @@ filled in with the current ticker's numbers, with one-click **Copy** (Markdown) 
 The buttons at the top jump to a chapter; links like `?t=AAPL&h=6#range` open a ticker, horizon and page
 directly. Details (tables, sliders, full lists) open in a side panel so the pages stay short.
 
-Three tabs: the answer first, then what drives it, then the reference material.
+Four tabs: the strategy first, then one ticker's forecast, then what drives it, then the reference material.
 
 | Tab · page | What it explains |
 | --- | --- |
+| **Strategy** · Today's bucket | The long-only bucket to buy today (top 5, 10 or 20 tickers), for holds of 3 months to 5 years, chosen by the self-tuning strategy, with its tested record. Funds-only (fairer) or all tickers. |
+| Strategy · Would it have worked? | $1 invested: the strategy vs SPY, "past winners only" (no economic data) and all tickers equally. |
+| Strategy · How it improves itself | Which of its 6 settings it used each month, chosen from its own past-3-year results. Panel: every setting's record and today's bucket. |
 | **Forecast** · Today's forecast | The best guess, middle-half and 8-in-10 ranges, and chance of a gain, up front. |
 | Forecast · Where the price could go | The price chart with the forecast cone. |
 | Forecast · Every ticker, compared | Every ticker's best guess vs the market (SPY), each from its own model. Panels: full sortable table; a ticker × input grid. |
 | **Signals** · What goes in | The 37 inputs and how unusual each is today (z-scores). Panels: all inputs by theme; each input's history. |
+| Signals · Price vs its own history | How far the ticker trades above or below its own 5-year average, and how its next returns differed across five groups. |
 | Signals · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
 | Signals · Weighing the evidence | Weights and what's pushing today's forecast. Panel: set your own weights. |
 | Signals · Variable Lab | Extra variables with shorter histories. Panel: switch them into the model. |
@@ -136,6 +140,7 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `quant/lab.py`: scoring for Variable Lab candidates
 - `site/scene/Burst.js`: the explosion of light when the page reaches Sources
 - `scripts/board.js`: builds `site/board.json`, every ticker's forecast, using `site/engine.js` (run in CI after `build.py`)
+- `scripts/strategy.js`: builds `site/strategy.json`: every ticker's walk-forward forecasts for holds of 3–60 months, the long-only bucket in 6 settings, the self-tuning strategy and its benchmarks (run in CI after the leaderboard)
 - `scripts/changelog.js`: builds `site/changes.json` from the last 25 commits (who, when, summary) for the header's "Updated" button and change log. Write a clear first line in each commit message: it is what everyone sees there.
 - `site/`: the page (`index.html`, `app.js`, `engine.js` for in-browser math, `diagram.js` for the flow diagram, `style.css`)
 - `site/scene/`: the 3D scene (Three.js). `config.js` holds the pages, chapters, story stages and camera path in one place; `progress.js` does the page flicking; one file per object (`Plug`, `Outlet`, `CircuitTraces`, `QuantumCore`, `DataStream`, `Effects`); `main.js` runs it

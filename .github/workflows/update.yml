@@ -91,6 +91,9 @@ jobs:
       - name: Build the leaderboard (every ticker's forecast, with the page's own engine)
         run: node scripts/board.js site
 
+      - name: Build and test the strategy (long-only bucket, 3 months to 5 years)
+        run: node scripts/strategy.js site
+
       - name: Change log for the header (latest commits)
         run: node scripts/changelog.js site
 

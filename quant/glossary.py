@@ -25,6 +25,8 @@ HELP = {
     "backtest": "Replays history month by month. Each month the model is fit only on data that was public "
                 "at the time, then decides: hold the target or hold cash (T-bills).",
     "cagr": "Average yearly growth rate, compounded.",
+    "past_winners": "The same bucket and rules, but ranking tickers only by their own past average return, with no "
+                    "economic data. The gap between the strategy and this line is what the economic signals add.",
     "volatility": "How bumpy the ride was (yearly standard deviation of returns). Lower is smoother.",
     "sharpe": "Return above cash per unit of bumpiness. Above 0.5 is decent, above 1 is very good.",
     "drawdown": "Largest drop from a peak to a later low.",

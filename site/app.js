@@ -56,7 +56,7 @@ function colOf(id) {
   if (D.X[id]) return D.X[id];
   if (LAB?.X[id]) return LAB.X[id];
   const t = tgt();
-  t._pf = t._pf || { MOM12: E.momentum(t.prices), VOL12: E.realVol(t.prices) };
+  t._pf = t._pf || { MOM12: E.momentum(t.prices), VOL12: E.realVol(t.prices), PXREL: t.pxrel || t.prices.map(() => null) };
   return t._pf[id];
 }
 const Xcols = () => pool().map(colOf);
@@ -171,7 +171,7 @@ PAGE.intro = () => {
       <dt><i class="sw s80"></i>8 times in 10</dt><dd>${sgn(fc.lo80, 0)} to ${sgn(fc.hi80, 0)}</dd>
       <dt>Chance of a gain ${tip("prob_up")}</dt><dd>${pct(fc.probUp, 0)}</dd></dl>
     <p>The best guess starts from ${sym}'s own long-run average and nudges it with ${N()} measurements of today's economy. The range is the part to trust most: it comes from how far off this same method really was in past tests.${Math.abs(fc.exp - typical) > 3 ? ` ${sym} swings so much that a few huge gains lift the average; the most typical single outcome is lower, about <b>${sgn(typical)}</b>.` : ""}</p>
-    <p class="cue"><i></i><span>Scroll for the price chart and how every ticker compares. <b>Signals</b> shows what's driving it; the <b>Appendix</b> explains the math in plain English.</span></p>`);
+    <p class="cue"><i></i><span>Scroll for the price chart and how every ticker compares. <b>Signals</b> shows what's driving it; the <b>Appendix</b> explains the math in plain English. Pick another ticker in the search bar.</span></p>`);
 };
 
 // ---------- 1 · the question ----------
@@ -249,6 +249,47 @@ function drawEco(id) {
     yaxis: { showgrid: true, categoryorder: "array", categoryarray: items.map((i) => nameOf(i.c)), tickmode: "array", tickvals: items.map((i) => nameOf(i.c)), tickfont: { size: items.length > 8 ? 11 : 12 } },
     shapes: [{ type: "rect", xref: "x", yref: "paper", x0: -1, x1: 1, y0: 0, y1: 1, fillcolor: C.band, line: { width: 0 }, layer: "below" }] });
 }
+
+// ---------- signals: where the ticker trades vs its own history ----------
+// PXREL = % above (+) or below (-) the ticker's own average price of the past 5 years
+// (quant/lab.py price_vs_history; computed from the full price history).
+function pxGroups() {
+  const t = tgt(), x = t.pxrel || [], y = E.fwd(t.prices, S.h);
+  const pairs = x.map((v, i) => [v, y[i]]).filter(([a, b]) => E.ok(a) && E.ok(b));
+  if (pairs.length < 50) return null;
+  const sorted = pairs.map((p) => p[0]).sort((a, b) => a - b), q = (f) => sorted[Math.floor(f * (sorted.length - 1))];
+  const cuts = [q(0.2), q(0.4), q(0.6), q(0.8)];
+  const names = ["Cheapest fifth", "Cheap", "Middle", "Pricey", "Priciest fifth"];
+  const gi = (v) => cuts.filter((c) => v > c).length;
+  const g = names.map((n, i) => ({ n, lo: i ? cuts[i - 1] : sorted[0], hi: i < 4 ? cuts[i] : sorted[sorted.length - 1], r: [] }));
+  pairs.forEach(([a, b]) => g[gi(a)].r.push(b));
+  g.forEach((x) => (x.avg = x.r.length ? x.r.reduce((s, v) => s + v, 0) / x.r.length : NaN));
+  const now = [...x].reverse().find(E.ok);
+  return { g, now, nowG: E.ok(now) ? gi(now) : -1, n: pairs.length };
+}
+PAGE.pxrel = () => {
+  const sym = esc(S.target), G = pxGroups(), lab = st().lab?.PXREL;
+  if (!G) {
+    page("pxrel", `${stepL(0, "Price vs its own history")}<h2 class="title" id="h-pxrel">Is ${sym} cheap or expensive vs its own past?</h2>
+      <p class="empty">${sym} doesn't have enough price history for this yet (it needs 5 years before the first reading).</p>`);
+    draws.pxrel = null; return;
+  }
+  const cur = G.g[G.nowG], spread = G.g[4].avg - G.g[0].avg;
+  const w = lab ? lab.w1 - lab.w0 : NaN;
+  page("pxrel", `${stepL(0, "Price vs its own history")}
+    <h2 class="title" id="h-pxrel">Is ${sym} cheap or expensive vs its own past?</h2>
+    <p class="lede">This measures how far ${sym}'s price is above or below <b>its own average of the past 5 years</b>. Right now: <b>${sgn(G.now, 0)}</b>${cur ? `, in the "${cur.n.toLowerCase()}" group` : ""}.</p>
+    <p>Every past month is sorted into five equal groups by this number; each bar is the average return over the <b>next ${hz()}</b> after months in that group.</p>
+    <div class="fig short" id="pxFig"></div>
+    <p class="take">${E.ok(spread) ? (spread < -1 ? `For ${sym}, pricier-than-usual months were followed by weaker returns: ${fmt(-spread, 1)} points less than the cheapest months.` : spread > 1 ? `For ${sym}, pricier-than-usual months were actually followed by <i>stronger</i> returns (${fmt(spread, 1)} points more): winners kept winning.` : `For ${sym}, it made little difference whether the price was high or low vs its past.`) : ""}
+      ${lab && E.ok(lab.p) ? ` Luck test: ${lab.p < D.select_p ? "<b>passes</b>" : "could be luck"} (p = ${fmt(lab.p, 3)}).` : ""}${E.ok(w) ? (Math.abs(w) < 0.05 ? " Added to the forecast, it barely changes the honest range." : ` Added to the forecast, it makes the honest range ${fmt(Math.abs(w), 1)} points ${w < 0 ? "narrower" : "wider"}.`) : ""}</p>
+    <p class="why"><b>How it's used:</b> the strategy's "economy + price vs history" setting adds this to every ticker's forecast; the Lab lets you add it to the forecast above.</p>`);
+  draws.pxrel = () => plot("pxFig", [{ type: "bar", x: G.g.map((g) => g.n), y: G.g.map((g) => g.avg),
+    marker: { color: G.g.map((g, i) => (i === G.nowG ? C.ink : g.avg >= 0 ? C.up : C.down)) },
+    customdata: G.g.map((g) => [sgn(g.lo, 0), sgn(g.hi, 0), g.r.length]),
+    hovertemplate: "%{x}: price %{customdata[0]} to %{customdata[1]} vs its 5-year average<br>next " + hz() + ": %{y:+.1f}% on average (%{customdata[2]} months)<extra></extra>" }],
+  { margin: { t: 6, r: 12, b: 34, l: 50 }, bargap: 0.3, yaxis: { ticksuffix: "%", zeroline: true, title: `Avg. next ${hz()}` }, xaxis: { showgrid: false } });
+};
 
 // ---------- 4 · signal or luck ----------
 PAGE.links = () => {
@@ -418,6 +459,110 @@ PAGE.lab = () => {
   } : null;
 };
 
+// ---------- the strategy: a long-only bucket, its honest record, and how it tunes itself ----------
+// Data: site/strategy.json, written by scripts/strategy.js in CI (see that file for the method).
+let STRAT = null, stratPromise = null;
+S.hold = +store.get("hold", 12) || 12;
+S.univ = store.get("univ", "funds") === "all" ? "all" : "funds";
+function loadStrategy() {
+  stratPromise = stratPromise || fetch("strategy.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { STRAT = j?.u ? j : { u: {} }; })
+    .catch(() => { STRAT = { u: {} }; });
+  return stratPromise;
+}
+const holdLabel = (h) => (h % 12 === 0 ? plural(h / 12, "year") : plural(h, "month"));
+const holdShort = (h) => (h % 12 === 0 ? `${h / 12} yr` : `${h} mo`);
+const verLabel = (k) => { const [m, n] = k.split("|"); return `Top ${n} · ${m === "px" ? "economy + price vs history" : "economy only"}`; };
+const stratNow = () => STRAT?.u?.[S.univ]?.h?.[S.hold];
+const univN = () => STRAT?.u?.[S.univ]?.n || 0;
+const univSeg = () => `<div class="seg small univSeg" role="group" aria-label="Which tickers">${[["funds", "Funds and indexes (fairer test)"], ["all", "All tickers"]]
+  .map(([k, l]) => `<button data-univ="${k}" class="${S.univ === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+// the all-tickers list is today's list: its past winners were picked with hindsight
+const biasNote = () => (S.univ === "all" ? `<p class="warn"><b>Hindsight warning:</b> today's list is full of companies we now know became giants, and none that failed, so this record is flattered: "past winners only" scores almost the same. The funds test is fairer.</p>` : "");
+const holdSeg = () => `<div class="seg small holdSeg" role="group" aria-label="How long to hold">${(STRAT?.holds || [3, 6, 12, 24, 36, 60])
+  .map((h) => `<button data-hold="${h}" class="${h === S.hold ? "on" : ""}">${holdShort(h)}</button>`).join("")}</div>`;
+// a stretch of history this short can't support a firm conclusion
+const fewWarn = (s) => (s.independent < 5 ? `<p class="warn">Only about <b>${fmt(s.independent, 1)}</b> separate ${holdLabel(S.hold)} periods since ${monthLabel(s.first)}: too few to trust this record. Treat it as a rough sketch.</p>` : "");
+function stratPage(id, inner) {
+  if (!STRAT) {
+    page(id, `<p class="step">The strategy</p><h2 class="title" id="h-${id}">Loading the strategy…</h2>`);
+    draws[id] = null;
+    loadStrategy().then(rerenderStrategy);
+    return false;
+  }
+  if (!stratNow()) { page(id, `<p class="step">The strategy</p><h2 class="title" id="h-${id}">The strategy isn't built yet</h2><p class="empty">It's computed during the daily update on GitHub (scripts/strategy.js).</p>`); draws[id] = null; return false; }
+  return true;
+}
+function rerenderStrategy() {
+  for (const id of ["plan", "record", "tuning"]) { PAGE[id](); pendingDraw.add(id); }
+  PR.layout();
+  for (const id of ["plan", "record", "tuning"]) drawPage(id);
+}
+
+PAGE.plan = () => {
+  if (!stratPage("plan")) return;
+  const s = stratNow(), k = s.next, picks = s.today[k] || [], [, n] = k.split("|");
+  const nm = (sym) => STRAT.names[sym] || [sym, "", null];
+  const avg = picks.length ? picks.reduce((t, [, v]) => t + v, 0) / picks.length : NaN;
+  page("plan", `<p class="step">The strategy · today's bucket</p>
+    <h1 class="hero-t" id="h-plan">Buy these ${n}. Hold ${holdLabel(S.hold)}.</h1>
+    <div class="row">${holdSeg()} ${univSeg()}</div>
+    <div class="bucket">${picks.map(([sym, v]) => { const [name, , px] = nm(sym);
+      return `<button type="button" class="bk" data-sym="${esc(sym)}" title="${esc(name)}${E.ok(px) ? ` · ${sgn(px, 0)} vs its 5-year average price` : ""}. Click to open its forecast."><b>${esc(sym)}</b><span class="${cls(v)}">${sgn(v, 0)}</span></button>`; }).join("")}</div>
+    <p class="note">Each number is that ticker's expected gain over the next ${holdLabel(S.hold)}; the bucket's average is <b>${sgn(avg, 1)}</b>${E.ok(s.spyNow) ? ` vs ${sgn(s.spyNow, 1)} for the market (SPY)` : ""}. Equal amounts in each, long only.</p>
+    <p class="take">How it picked: <b>${esc(verLabel(k))}</b>. Of its ${s.keys.length} settings, this one had the best record over the past ${STRAT.lookback / 12} years, so that's what it uses now.</p>
+    <div class="stats">
+      <div><span class="l">This strategy, tested ${tip("cagr")}</span><span class="v">${pct(s.tuned.cagr)} <small>a year</small></span></div>
+      <div><span class="l">Past winners only ${tip("past_winners")}</span><span class="v">${pct(s.base.cagr)} <small>a year</small></span></div>
+      <div><span class="l">Just holding SPY</span><span class="v">${pct(s.spy.cagr)} <small>a year</small></span></div></div>
+    <p class="small">Tested month by month from ${monthLabel(s.first)} to ${monthLabel(s.last)}, every choice using only what was known at the time. Beat SPY in ${pct(s.tuned.beat, 0)} of all ${holdShort(S.hold)} stretches.</p>
+    ${biasNote() || fewWarn(s)}`);
+  draws.plan = null;
+};
+
+PAGE.record = () => {
+  if (!stratPage("record")) return;
+  const s = stratNow(), d = s.tuned.cagr - s.spy.cagr;
+  page("record", `<p class="step">The strategy · would it have worked?</p>
+    <h2 class="title" id="h-record">$1 invested in ${monthLabel(s.first)}</h2>
+    <p class="lede">Each month the strategy buys a fresh bucket and holds it ${holdLabel(S.hold)}, so ${S.hold > 1 ? `${S.hold} buckets overlap and ` : ""}the money is always fully invested. No peeking: every pick uses only data published by then.</p>
+    <div class="row">${holdSeg()} ${univSeg()}</div>
+    <div class="fig short" id="recFig"></div>
+    <div class="stats">
+      <div><span class="l">Strategy</span><span class="v">$${fmt(s.tuned.end, 2)} <small>${pct(s.tuned.cagr)}/yr · worst drop ${pct(s.tuned.mdd, 0)}</small></span></div>
+      <div><span class="l">SPY</span><span class="v">$${fmt(s.spy.end, 2)} <small>${pct(s.spy.cagr)}/yr · worst drop ${pct(s.spy.mdd, 0)}</small></span></div>
+      <div><span class="l">Past winners only</span><span class="v">$${fmt(s.base.end, 2)} <small>${pct(s.base.cagr)}/yr</small></span></div>
+      <div><span class="l">All ${univN()} equally</span><span class="v">$${fmt(s.ew.end, 2)} <small>${pct(s.ew.cagr)}/yr</small></span></div></div>
+    <p class="take">${d > 0.005 ? `Ahead of SPY by ${pct(d)} a year` : d < -0.005 ? `Behind SPY by ${pct(-d)} a year` : "About level with SPY"}. What the economic signals add: <b>${sgn((s.tuned.cagr - s.base.cagr) * 100, 1, " points")}</b> a year over picking past winners the same way.</p>
+    ${biasNote() || `<p class="why"><b>Read with care:</b> no trading costs or taxes are included, and the ticker list is today's. ${fewWarn(s).replace(/<\/?p[^>]*>/g, "")}</p>`}`);
+  draws.record = () => {
+    const x = (st) => st.growth.map((_, i) => D.months[D.months.indexOf(s.first) + i]);
+    const line = (st, name, color, width = 2, dash) => ({ x: x(st), y: st.growth, name, mode: "lines", line: { color, width, dash }, hovertemplate: `%{x|%b %Y}: $1 → $%{y:.2f}<extra>${esc(name)}</extra>` });
+    plot("recFig", [line(s.ew, `All ${univN()} equally`, C.ink2, 1.5, "dot"), line(s.base, "Past winners only", C.all, 1.5, "dash"), line(s.spy, "Hold SPY", C.hold), line(s.tuned, "The strategy", C.model, 2.5)],
+      { showlegend: true, margin: { t: 30, r: 12, b: 28, l: 52 }, hovermode: "x unified", legend: { orientation: "h", x: 0, y: 1.14 },
+        yaxis: { type: "log", title: "$1 grows to…", tickprefix: "$", dtick: "D2", tickformat: ".2~f" }, xaxis: { type: "date", showgrid: false } });
+  };
+};
+
+PAGE.tuning = () => {
+  if (!stratPage("tuning")) return;
+  const s = stratNow(), keys = s.keys;
+  const best = keys.slice().sort((a, b) => s.versions[b].cagr - s.versions[a].cagr)[0];
+  const fixedBetter = s.versions[best].cagr - s.tuned.cagr;
+  page("tuning", `<p class="step">The strategy · how it improves itself</p>
+    <h2 class="title" id="h-tuning">It learns from its own track record</h2>
+    <p class="lede">The strategy has ${keys.length} settings: how many tickers to hold (${STRAT.sizes.join(", ")}) and which forecast to rank by (economy only, or economy plus price vs its own history). Every month it checks which setting did best over the <b>past ${STRAT.lookback / 12} years</b> and switches to it.</p>
+    <p>That's machine learning in its simplest honest form: it learns from results, but only results it could have seen at the time, and the switching itself is tested the same way.</p>
+    <div class="fig short" id="tuneFig"></div>
+    <p class="take">${fixedBetter > 0.01 ? `In hindsight one fixed setting (${esc(verLabel(best))}) did ${pct(fixedBetter)} a year better, but nobody could have known that in advance; the self-tuning record is the honest one.` : `Switching did about as well as the best fixed setting, which nobody could have picked in advance.`}</p>
+    ${more("versions", "Every setting's record")}`);
+  draws.tuning = () => {
+    const xs = s.choice.map((_, i) => D.months[D.months.indexOf(s.first) + i]);
+    plot("tuneFig", [{ x: xs, y: s.choice.map((c) => verLabel(keys[c])), mode: "markers", marker: { size: 6, color: s.choice.map((c) => (keys[c].startsWith("px") ? C.model : C.all)) },
+      hovertemplate: "%{x|%b %Y}: %{y}<extra></extra>" }],
+      { margin: { t: 6, r: 12, b: 28, l: 8 }, xaxis: { type: "date", showgrid: false }, yaxis: { showgrid: true, automargin: true, categoryorder: "array", categoryarray: keys.map(verLabel), tickfont: { size: 11, color: C.ink2 } } });
+  };
+};
+
 // ---------- leaderboard: every ticker, each with its own model ----------
 let BOARD = null, boardPromise = null;
 function loadBoard() {
@@ -567,6 +712,18 @@ DRAWER.sources = () => {
     ${LAB ? `<h3>Variable Lab candidates</h3>${LAB.candidates.filter((c) => !c.per_ticker).map((c) => fredCard(c, ' <span class="badge cat">Lab</span>')).join("")}` : ""}` };
 };
 
+DRAWER.versions = () => {
+  const s = stratNow(); if (!s) return { title: "Every setting", html: `<p class="empty">Not loaded yet.</p>` };
+  const row = (name, st, extra = "") => `<tr><td>${name}</td><td class="n">${pct(st.cagr)}</td><td class="n">${pct(st.mdd, 0)}</td><td class="n">${pct(st.beat, 0)}</td><td class="n">$${fmt(st.end, 2)}</td><td class="n">${extra}</td></tr>`;
+  return { title: `Every setting, held ${holdLabel(S.hold)} · ${S.univ === "all" ? "all tickers" : "funds and indexes"}`, html: `
+    <p class="small">${monthLabel(s.first)} to ${monthLabel(s.last)} (${s.months} months, about ${fmt(s.independent, 1)} separate ${holdLabel(S.hold)} periods). "Beat SPY" is the share of all ${holdShort(S.hold)} stretches where it finished ahead. "Last 3 yrs" is the score the strategy uses to choose: average return over the past 36 months, per year.</p>
+    <div class="tscroll"><table class="board"><thead><tr><th>Setting</th><th class="n">Per year</th><th class="n">Worst drop</th><th class="n">Beat SPY</th><th class="n">$1 →</th><th class="n">Last 3 yrs</th></tr></thead><tbody>
+      ${row("<b>Self-tuning (the strategy)</b>", s.tuned, `uses ${esc(verLabel(s.next).replace("Top ", ""))}`)}
+      ${s.keys.map((k) => row(esc(verLabel(k)) + (k === s.next ? " ✓" : ""), s.versions[k], pct(s.scores[k] / 100, 1))).join("")}
+      ${row("Past winners only (no economic data)", s.base)}${row("Hold SPY", s.spy)}${row(`All ${univN()} equally`, s.ew)}</tbody></table></div>
+    <h3 style="margin-top:18px">Today's bucket for each setting</h3>
+    ${s.keys.map((k) => `<p class="small"><b>${esc(verLabel(k))}</b>: ${(s.today[k] || []).map(([sym, v]) => `${esc(sym)} ${sgn(v, 0)}`).join(" · ")}</p>`).join("")}` };
+};
 DRAWER.inputs = () => {
   const groups = themeGroups();
   return { title: `All ${N()} inputs, by theme`, html: `
@@ -736,6 +893,19 @@ DRAWER.matrix = () => {
 };
 
 // ---------- methodology: the whole calculation, in detail, ready to copy ----------
+// the strategy section of the write-up (numbers for the hold period chosen on the Strategy page)
+function stratMarkdown() {
+  const s = stratNow(); if (!s) return [`## 9b. The strategy`, ``, `- Not built yet (scripts/strategy.js runs in the daily update).`, ``];
+  const p = (v) => (E.ok(v) ? (v * 100).toFixed(1) + "%" : "n/a");
+  return [`## 9b. The strategy (long-only bucket, held ${holdLabel(S.hold)})`, ``,
+    `- **Forecasts:** every ticker gets its own walk-forward forecast of its next-${S.hold}-month return each month (sections 4–6), from two models: the economy only, and the economy plus **price vs its 5-year average** (PXREL = 100 × (log price − average log price of the past 60 months), from the full Yahoo history).`,
+    `- **Bucket:** each month a new tranche buys the top N tickers by forecast (N = ${STRAT.sizes.join(", ")}), equal weight, and holds it ${S.hold} months. ${S.hold} tranches overlap, so the money is always fully invested. Long only: no shorting, no borrowing, no cash timing.`,
+    `- **Self-tuning:** at the start of each month it computes each of the ${s.keys.length} settings' average monthly return over the previous ${STRAT.lookback} months (already realized; the first ${STRAT.warm} months use the default, ${verLabel(STRAT.default)}), and holds the best one that month. This choice uses only past results, so its record is an honest out-of-sample test of "learning from its own track record".`,
+    `- **Universe shown:** ${S.univ === "all" ? "all tickers (today's list, so hindsight flatters past winners)" : "funds and indexes only (fairer: they rarely disappear)"}, ${univN()} tickers.`,
+    `- **Record (${monthLabel(s.first)}–${monthLabel(s.last)}, ${s.months} months, about ${s.independent} independent ${S.hold}-month periods):** strategy ${p(s.tuned.cagr)}/yr (worst drop ${p(s.tuned.mdd)}); past winners only (same bucket ranked by each ticker's own past average return, no economic data) ${p(s.base.cagr)}/yr; SPY ${p(s.spy.cagr)}/yr (${p(s.spy.mdd)}); all ${univN()} equally ${p(s.ew.cagr)}/yr. Beat SPY in ${p(s.tuned.beat)} of all ${S.hold}-month stretches. The economic signals add ${((s.tuned.cagr - s.base.cagr) * 100).toFixed(1)} points a year over past winners.`,
+    `- **Today's bucket (${verLabel(s.next)}):** ${(s.today[s.next] || []).map(([sym, v]) => `${sym} ${v > 0 ? "+" : ""}${v}%`).join(", ")}.`,
+    `- **Caveats:** the ticker list is today's (survivorship bias flatters every line, including the equal-weight benchmark); no trading costs or taxes; long holds have few independent periods (data starts in 2000, so 10- and 15-year holds cannot be tested honestly).`, ``];
+}
 function methodMarkdown() {
   const t = tgt(), fit = curFit(), fc = R.fc, bt = R.bt, sr = R.stress, ids = pool(), w = activeWeights();
   const used = ids.map((c, j) => ({ c, z: fc.z[j], w: w[j], v: fc.contrib[j], p: pOf(c) })).filter((i) => Math.abs(i.w) > 1e-9);
@@ -794,7 +964,8 @@ function methodMarkdown() {
     `- The full procedure above is run separately for every ticker (its own luck test, weights, replay and range), with the page's own calculation code, and ranked by best guess. "vs SPY" subtracts the S&P 500 fund's best guess. "Economy's push" = best guess − starting point.`,
     `- Most of a best guess is the ticker's own long-run average; the economic push is usually a few points, and ranges overlap heavily. A ranking is a statistical tilt, not a prediction of which ticker will win.`, ``,
     `## 9. Variable Lab`, ``,
-    `- Each extra candidate (series that start after 2000, and the ticker's own 12-month trend and volatility) is added to the inputs on its own and put through the same replay; we compare the honest 80% range width, replay return and hit rate on the same months. Switching candidates on refits the model in the browser.`, ``,
+    `- Each extra candidate (series that start after 2000, and the ticker's own 12-month trend, volatility and price vs its 5-year average) is added to the inputs on its own and put through the same replay; we compare the honest 80% range width, replay return and hit rate on the same months. Switching candidates on refits the model in the browser.`, ``,
+    ...stratMarkdown(),
     `## 10. What was tried to tighten the range (December 2026)`, ``,
     `- 35 candidate variables were each tested across all tickers and horizons, choosing on months before 2015 and checking on 2015 onward. None helped meaningfully alone (best ≈ 1% narrower; most widened the range).`,
     `- Stronger shrinkage (α 0.1 → 20) plus every candidate with history back to 2000 (a rule, not a pick of winners) gave about 2.5% narrower ranges at 3 months, 4–5% at 6, 1.5–3% at 12, vs the earlier 11-input model, with slightly better replay results.`,
@@ -1030,6 +1201,12 @@ function loadLab() {
 document.addEventListener("click", (e) => {
   const d = e.target.closest("[data-drawer]");
   if (d) { toggleInUse(false); openDrawer(d.dataset.drawer); return; }
+  const ub = e.target.closest?.(".univSeg button");
+  if (ub) { S.univ = ub.dataset.univ; store.set("univ", S.univ); rerenderStrategy(); if (drawerOpen === "versions") redrawDrawer(); return; }
+  const hb = e.target.closest?.(".holdSeg button");
+  if (hb) { S.hold = +hb.dataset.hold; store.set("hold", S.hold); rerenderStrategy(); if (drawerOpen === "versions") redrawDrawer(); return; }
+  const bk = e.target.closest?.(".bucket .bk");
+  if (bk) { selectTarget(bk.dataset.sym).then(() => goTo("forecast")); return; }
   const bf = e.target.closest?.(".boardSeg button");
   if (bf) { S.boardFilter = bf.dataset.bf; PAGE.board(); PR.layout(); pendingDraw.add("board"); drawPage("board"); if (drawerOpen === "board" || drawerOpen === "matrix") redrawDrawer(); return; }
   const m = e.target.closest(".modeSeg button");
@@ -1149,6 +1326,7 @@ async function init() {
   $("#results").onclick = (e) => { const b = e.target.closest("button[data-sym]"); if (b) choose(b.dataset.sym); };
   document.addEventListener("click", (e) => { if (!e.target.closest("#searchBox")) openResults(false); });
   DG.wireTips($("#diagram"), $("#dtip"));
+  loadStrategy();
   await loadLab(); // small (about 60 KB); the Lab page and any saved Lab variables need it
   await selectTarget((sym || "SPY").toUpperCase());
   PR.subscribe(onProgress);

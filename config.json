@@ -4,7 +4,6 @@
   "ridge_alpha": 20,
   "select_p": 0.05,
   "horizons": [
-    1,
     3,
     6,
     12

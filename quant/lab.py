@@ -22,6 +22,14 @@ def price_features(px: pd.Series) -> dict[str, pd.Series]:
             "VOL12": r.rolling(12).std() * np.sqrt(12) * 100}
 
 
+def price_vs_history(px_full: pd.Series, window: int = 60) -> pd.Series:
+    """PXREL: how far the month-end price sits above (+) or below (-) its own average over the
+    past `window` months, in % (log scale, so +10 means about 10% above). Uses the ticker's full
+    price history, so it is available from the start of the analysis for long-lived tickers."""
+    lp = np.log(px_full.where(px_full > 0))
+    return (lp - lp.rolling(window, min_periods=window).mean()) * 100
+
+
 def bumpiness(daily: pd.Series, months: pd.DatetimeIndex) -> pd.Series:
     """Recent bumpiness: annualized volatility of daily returns, weighted toward the last
     few weeks (exponential weights, half-life about 11 trading days), read at each month end.

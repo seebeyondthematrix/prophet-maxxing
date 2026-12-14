@@ -25,7 +25,7 @@ from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTE
                            WEATHER_SERIES, custom_series)
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
-from quant.lab import bumpiness, compare as lab_compare, link as lab_link, price_features
+from quant.lab import bumpiness, compare as lab_compare, link as lab_link, price_features, price_vs_history
 from quant.models import correlation_table, critical_t, fit_weights, walk_forward
 
 ROOT = Path(__file__).resolve().parent
@@ -150,8 +150,8 @@ def main(refresh: bool = True) -> dict:
     for sym, (group, label) in cfg["targets"].items():
         try:
             px_raw = data.fetch_prices(sym, refresh=refresh and sym not in fresh)
-            px_m = data.monthly_prices(px_raw)
-            px_m = _round6(px_m[px_m.index >= start])
+            px_full = data.monthly_prices(px_raw)
+            px_m = _round6(px_full[px_full.index >= start])
             if len(px_m) < 24:
                 raise ValueError("less than 2 years of monthly prices")
         except Exception as e:
@@ -160,6 +160,7 @@ def main(refresh: bool = True) -> dict:
             continue
         stats = {}
         pfeat = {k: _round6(v) for k, v in price_features(px_m.reindex(months)).items()}
+        pfeat["PXREL"] = _round6(price_vs_history(px_full).reindex(months))
         cands = {**lab_X, **pfeat}
         for h in cfg["horizons"]:
             y = forward_returns(px_m, h)
@@ -195,7 +196,7 @@ def main(refresh: bool = True) -> dict:
                 **pulled(f"PX_{sym}")}
         targets.append(meta)
         (tdir / f"{sym}.json").write_text(json.dumps(_clean(
-            {**meta, "prices": _aligned(px_m, months), "gauge": _aligned(_round6(bumpiness(px_raw, months)), months),
+            {**meta, "prices": _aligned(px_m, months), "pxrel": _aligned(pfeat["PXREL"], months), "gauge": _aligned(_round6(bumpiness(px_raw, months)), months),
              "stats": stats}), separators=(",", ":")))
         print("ok", sym, flush=True)
 

@@ -14,25 +14,31 @@
 window.SCENE_CONFIG = {
   // header buttons: each jumps to the first page of its chapter
   chapters: [
+    { id: "strategy", label: "Strategy" },
     { id: "forecast", label: "Forecast" },
     { id: "signals", label: "Signals" },
     { id: "appendix", label: "Appendix" },
   ],
   pages: [
-    // Forecast: the answer first, the price chart, then every ticker side by side
-    { id: "intro",    chapter: "forecast", side: "left",   story: [0.00, 0.07] },
-    { id: "question", chapter: "forecast", side: "right",  story: [0.07, 0.14] },
-    { id: "board",    chapter: "forecast", side: "left",   story: [0.14, 0.22] },
-    // Signals: what goes in, which inputs matter, how they're combined, and the Lab
-    { id: "unusual",  chapter: "signals",  side: "right",  story: [0.22, 0.32] },
-    { id: "links",    chapter: "signals",  side: "left",   story: [0.32, 0.42] },
-    { id: "weights",  chapter: "signals",  side: "right",  story: [0.42, 0.52] },
-    { id: "lab",      chapter: "signals",  side: "left",   story: [0.52, 0.60] },
+    // Strategy: today's bucket, its honest track record, and how it tunes itself
+    { id: "plan",     chapter: "strategy", side: "left",   story: [0.00, 0.06] },
+    { id: "record",   chapter: "strategy", side: "right",  story: [0.06, 0.12] },
+    { id: "tuning",   chapter: "strategy", side: "left",   story: [0.12, 0.18] },
+    // Forecast: one ticker's answer, the price chart, then every ticker side by side
+    { id: "intro",    chapter: "forecast", side: "right",  story: [0.18, 0.25] },
+    { id: "question", chapter: "forecast", side: "left",   story: [0.25, 0.31] },
+    { id: "board",    chapter: "forecast", side: "right",  story: [0.31, 0.37] },
+    // Signals: what goes in, price vs its own history, which inputs matter, how they're combined, the Lab
+    { id: "unusual",  chapter: "signals",  side: "left",   story: [0.37, 0.44] },
+    { id: "pxrel",    chapter: "signals",  side: "right",  story: [0.44, 0.50] },
+    { id: "links",    chapter: "signals",  side: "left",   story: [0.50, 0.56] },
+    { id: "weights",  chapter: "signals",  side: "right",  story: [0.56, 0.62] },
+    { id: "lab",      chapter: "signals",  side: "left",   story: [0.62, 0.68] },
     // Appendix: the plain-English explanation, the track record, the range, the map, the sources
-    { id: "explain",  chapter: "appendix", side: "right",  story: [0.60, 0.70] },
-    { id: "test",     chapter: "appendix", side: "left",   story: [0.70, 0.78] },
-    { id: "range",    chapter: "appendix", side: "right",  story: [0.78, 0.86] },
-    { id: "diagram",  chapter: "appendix", side: "center", story: [0.86, 0.94] },
+    { id: "explain",  chapter: "appendix", side: "right",  story: [0.68, 0.75] },
+    { id: "test",     chapter: "appendix", side: "left",   story: [0.75, 0.81] },
+    { id: "range",    chapter: "appendix", side: "right",  story: [0.81, 0.87] },
+    { id: "diagram",  chapter: "appendix", side: "center", story: [0.87, 0.94] },
     { id: "sources",  chapter: "appendix", side: "left",   story: [0.94, 1.00] },
   ],
 
