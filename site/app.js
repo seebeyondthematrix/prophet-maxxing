@@ -71,6 +71,20 @@ function etTime(v) {
 }
 const median = (a) => { const s = a.filter(E.ok).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 
+// Layer 1: the required return ("anchor") for this ticker and horizon, month by month:
+// (safe rate for the horizon + adjusted beta × equity risk premium) × h/12. See Engine.anchorSeries.
+function anchorArr() {
+  const t = tgt(), k = `${S.target}|${S.h}`;
+  if (t._anc?.k !== k) t._anc = { k, a: E.anchorSeries(D.rf[String(S.h)], D.erp, t.beta, S.h) };
+  return t._anc.a;
+}
+function anchorNow() {
+  const t = tgt(), a = anchorArr(); let i = a.length - 1; while (i >= 0 && !E.ok(a[i])) i--;
+  const b = i >= 0 ? t.beta[i] : NaN;
+  return { value: i >= 0 ? a[i] : NaN, rf: i >= 0 ? D.rf[String(S.h)][i] : NaN, beta: b, betaAdj: E.blume(b), erp: i >= 0 ? D.erp[i] : NaN,
+    src: t.beta_src_now, month: i >= 0 ? D.months[i] : null };
+}
+const callCls = (c) => (c === "Overweight" ? "pos" : c === "Underweight" ? "neg" : "");
 // The fitted model: from Python when only the standard inputs are used, refit in the browser
 // (same method) when Lab variables are switched on.
 function curFit() {
@@ -82,7 +96,7 @@ function curFit() {
   }
   const key = `${S.target}|${S.h}|${S.mode}|${ids.join(",")}`;
   if (tgt()._fit?.key !== key) {
-    const f = E.fitFull(Xcols(), E.fwd(tgt().prices, S.h), S.h, D.ridge_alpha, S.mode === "sel" ? D.select_t : null);
+    const f = E.fitFull(Xcols(), E.fwd(tgt().prices, S.h), S.h, D.ridge_alpha, S.mode === "sel" ? D.select_t : null, anchorArr());
     tgt()._fit = { key, f: { ...f, selected: f.used.map((j) => ids[j]) } };
   }
   return tgt()._fit.f;
@@ -99,7 +113,8 @@ function latestOf(c) {
 
 function compute() {
   const tg = tgt(), X = Xcols(), fit = curFit(), baseX = D.inputs.map((c) => D.X[c]);
-  const run = (cols, selT, manual = null) => E.walkForward(cols, tg.prices, D.cash_rate, S.h, D.ridge_alpha, 60, manual, selT);
+  const anc = anchorArr(), A = anchorNow();
+  const run = (cols, selT, manual = null) => E.walkForward(cols, tg.prices, D.cash_rate, S.h, D.ridge_alpha, 60, manual, selT, anc);
   const btSel = run(X, D.select_t), btAll = run(X, null);
   const btMine = S.manualOn ? run(X, null, { b0: fit.intercept, beta: manualWeights() }) : null;
   const bt = btMine || (S.mode === "sel" ? btSel : btAll);
@@ -109,7 +124,9 @@ function compute() {
   const stress = E.stressRange(bt, tg.gauge, S.h);
   const useStress = S.stressOn && E.ok(stress.sdNow);
   const sd = useStress ? stress.sdNow : fixedSd;
-  const fc = E.forecast(X, fit.intercept, activeWeights(), sd);
+  const fc = E.forecast(X, fit.intercept, activeWeights(), sd, A.value);
+  // edge = best guess minus the required return; the call comes from the edge (config.json "call")
+  Object.assign(fc, { anchor: A.value, A, edge: fc.exp - A.value, call: E.callFor(fc.exp - A.value, S.h, D.call?.over ?? 2, D.call?.under ?? -2) });
   // ranges are log-normal shaped (a price can't fall more than 100%); see Engine.band
   // few independent past misses (long horizons) -> slightly wider, Student-t style (Engine.zFor)
   const z80 = E.ok(stress.z80Now) ? stress.z80Now : Z80, z50 = E.ok(stress.z50Now) ? stress.z50Now : Z50;
@@ -164,14 +181,17 @@ PAGE.intro = () => {
     <p class="step">Today's forecast</p>
     <h1 class="hero-t" id="h-intro"><span class="tk">${sym}</span>, next ${hz()}</h1>
     <p class="sub">${esc(t.label)} · ${esc(t.group_name)} · last price $${fmt(t.latest_raw_value, 2)} on ${esc(t.last_obs)}</p>
-    <div class="answer" style="margin-top:6px"><div class="l">Best guess</div><div class="big ${cls(fc.exp)}">${sgn(fc.exp)}</div></div>
+    <div class="answer" style="margin-top:6px"><div class="l">Edge vs required return ${tip("edge")}</div><div class="bigrow"><div class="big ${cls(fc.edge)}">${sgn(fc.edge, 1, " pts")}</div>
+      <div class="callbox ${callCls(fc.call)}">${esc(fc.call)} ${tip("call")}</div></div></div>
+    <p class="bridge">Best guess <b class="${cls(fc.exp)}">${sgn(fc.exp)}</b> = required return <b>${sgn(fc.anchor)}</b> ${tip("required_return")} ${fc.edge < 0 ? "−" : "+"} economy's push <b>${fmt(Math.abs(fc.edge), 1)} pts</b> · <button type="button" class="linkbtn" data-drawer="anchor">how it's worked out</button></p>
+    ${D.erp_source?.kind === "fallback" ? `<p class="warn">The market's risk premium couldn't be downloaded today, so the required return uses a stand-in of ${fmt(D.erp_source.last_value, 1)}% a year.</p>` : ""}
     ${rangeBar(fc)}
     <dl class="keys">
       <dt><i class="sw s50"></i>Half the time</dt><dd>${sgn(fc.lo50, 0)} to ${sgn(fc.hi50, 0)}</dd>
       <dt><i class="sw s80"></i>8 times in 10</dt><dd>${sgn(fc.lo80, 0)} to ${sgn(fc.hi80, 0)}</dd>
       <dt>Chance of a gain ${tip("prob_up")}</dt><dd>${pct(fc.probUp, 0)}</dd></dl>
-    <p>The best guess starts from ${sym}'s own long-run average and nudges it with ${N()} measurements of today's economy. The range is the part to trust most: it comes from how far off this same method really was in past tests.${Math.abs(fc.exp - typical) > 3 ? ` ${sym} swings so much that a few huge gains lift the average; the most typical single outcome is lower, about <b>${sgn(typical)}</b>.` : ""}</p>
-    <p class="cue"><i></i><span>Scroll for the price chart and how every ticker compares. <b>Signals</b> shows what's driving it; the <b>Appendix</b> explains the math in plain English. Pick another ticker in the search bar.</span></p>`);
+    <p>The <b>required return</b> is what ${sym}'s market risk alone should earn: the safe Treasury rate plus its share of the stock market's extra reward. Today's economy pushes the guess above or below it; that push is the <b>edge</b>. The range comes from this method's real past misses.${Math.abs(fc.exp - typical) > 3 ? ` The most typical single outcome is lower, about <b>${sgn(typical)}</b>.` : ""}</p>
+    <p class="cue"><i></i><span>Scroll for the price chart and every ticker compared.</span></p>`);
 };
 
 // ---------- 1 · the question ----------
@@ -315,15 +335,15 @@ PAGE.links = () => {
 
 // ---------- 5 · weights ----------
 PAGE.weights = () => {
-  const fit = curFit(), fc = R.fc, push = fc.exp - fit.intercept;
+  const fc = R.fc, push = fc.exp - fc.anchor;
   page("weights", `${stepL(0, "Weighing the evidence")}
     <h2 class="title" id="h-weights">Turning signals into one number</h2>
     <p class="lede">Each input in the model gets a <b>weight</b>: how many percentage points it adds to (or takes away from) the forecast when it is one typical swing above normal. The weights are learned from history ${tip("weight")}.</p>
-    <p class="formula">forecast = <i>starting point</i> + the sum of ( <i>weight</i> × <i>how unusual today</i> )</p>
-    <p>With ${N()} inputs, some past patterns are bound to be coincidence. So every weight is deliberately <b>shrunk toward zero</b>: the forecast stays near the long-run average unless the evidence is strong ${tip("ridge")}. In honest replays this made the misses smaller.</p>
+    <p class="formula">forecast = <i>required return</i> + the sum of ( <i>weight</i> × <i>how unusual today</i> )</p>
+    <p>With ${N()} inputs, some past patterns are bound to be coincidence. So every weight is deliberately <b>shrunk toward zero</b>: the forecast stays near the required return unless the evidence is strong ${tip("ridge")}. In honest replays this made the misses smaller.</p>
     <div class="row">${modeSeg()} ${tip("selection")}</div>
     <div class="fig short" id="pushFig"></div>
-    <p class="take">${S.manualOn ? "Using your own weights. " : ""}Starting point (everything normal): <b>${sgn(fit.intercept)}</b>. Today's readings add <b>${sgn(push, 1, " points")}</b>, giving <b>${sgn(fc.exp)}</b>.</p>
+    <p class="take">${S.manualOn ? "Using your own weights. " : ""}Required return (everything normal): <b>${sgn(fc.anchor)}</b>. Today's readings add <b>${sgn(push, 1, " points")}</b>, giving <b>${sgn(fc.exp)}</b>.</p>
     ${more("weights", "Set the weights yourself")}`);
   draws.weights = () => drawPush("pushFig");
 };
@@ -331,7 +351,7 @@ function drawPush(id) {
   const w = activeWeights(), fc = R.fc, ids = pool();
   const items = ids.map((c, j) => ({ c, v: fc.contrib[j], z: fc.z[j], w: w[j] })).filter((i) => Math.abs(i.w) > 1e-9 && E.ok(i.v)).sort((a, b) => Math.abs(a.v) - Math.abs(b.v));
   const el = document.getElementById(id); if (!el) return;
-  if (!items.length) { Plotly.purge(el); el.innerHTML = `<p class="empty">No input is in the model right now, so the forecast is simply the long-run average.</p>`; return; }
+  if (!items.length) { Plotly.purge(el); el.innerHTML = `<p class="empty">No input is in the model right now, so the forecast is simply the required return.</p>`; return; }
   el.innerHTML = "";
   if (id === "pushFig" && items.length > CAP) {
     const rest = items.slice(0, items.length - CAP + 1), sum = rest.reduce((t, i) => t + i.v, 0);
@@ -355,12 +375,12 @@ PAGE.explain = () => {
     <ol class="steps">
       <li><span><b>Score today's economy.</b> Each of the ${N()} numbers gets a score for how unusual it is now (0 = normal).</span></li>
       <li><span><b>Check history.</b> When a number was unusually high or low, did ${sym} tend to rise or fall afterwards? Patterns that could be luck are set aside.</span></li>
-      <li><span><b>Add it up, carefully.</b> What's left nudges ${sym}'s normal return up or down, kept small so one coincidence can't swing it.</span></li>
+      <li><span><b>Add it up, carefully.</b> What's left nudges ${sym}'s required return up or down, kept small so one coincidence can't swing it.</span></li>
       <li><span><b>Measure the error.</b> Replay history month by month without peeking at the future; the real misses set the range.</span></li></ol>
     <h3 class="h3">Is this the best way?</h3>
-    <p>It's the standard, careful approach researchers use for this question: honest rather than clever. Fancier methods like machine learning need far more data; with about 25 years of monthly history they tend to memorize the past and do worse on new months. More economic numbers barely help either (see the Lab).</p>
+    <p>It's the standard, careful approach researchers use for this question: honest rather than clever. Fancier methods like machine learning need far more data; with about 25 years of monthly history they tend to memorize the past and do worse on new months.</p>
     <h3 class="h3">How accurate is it for ${sym}?</h3>
-    <p>Modestly. The economy explains about <b>${pct(fit.r_squared, 0)}</b> of ${sym}'s ups and downs over ${hz()}.${E.ok(bt.hitRate) ? ` In the honest replay it called the direction right <b>${pct(bt.hitRate, 0)}</b> of the time${E.ok(upShare) ? `, ${bt.hitRate - upShare > 0.02 ? "better than" : bt.hitRate - upShare < -0.02 ? "a little worse than" : "about the same as"} simply always guessing "up" (${pct(upShare, 0)})` : ""}.` : ""}${E.ok(cov) ? ` The 8-in-10 range held the real result <b>${pct(cov, 0)}</b> of the time (the aim is 80%).` : ""} Treat the best guess as a slight tilt; the range is the reliable part.</p>
+    <p>Modestly. The economy explains about <b>${pct(fit.r_squared, 0)}</b> of ${sym}'s ups and downs over ${hz()} beyond its required return.${E.ok(bt.hitRate) ? ` In the honest replay it called the direction right <b>${pct(bt.hitRate, 0)}</b> of the time${E.ok(upShare) ? `, ${bt.hitRate - upShare > 0.02 ? "better than" : bt.hitRate - upShare < -0.02 ? "a little worse than" : "about the same as"} simply always guessing "up" (${pct(upShare, 0)})` : ""}.` : ""}${E.ok(cov) ? ` The 8-in-10 range held the real result <b>${pct(cov, 0)}</b> of the time (the aim is 80%).` : ""} Treat the best guess as a slight tilt; the range is the reliable part.</p>
     <div class="row">${more("method", "The full technical version (copyable)")}</div>`);
 };
 
@@ -570,7 +590,7 @@ function loadBoard() {
     .catch(() => { BOARD = { rows: [] }; });
   return boardPromise;
 }
-S.boardFilter = "all"; S.boardSort = "exp";
+S.boardFilter = "all"; S.boardSort = "econ";
 const FUNDS = new Set(["index", "sector", "industry", "intl", "bond", "commodity", "fund"]);
 // today's numbers for every ticker under the current horizon, model choice and range setting
 function boardRows() {
@@ -582,7 +602,7 @@ function boardRows() {
     const [lo80, hi80] = E.band(m.exp, sd, m.z8 || Z80), [lo50, hi50] = E.band(m.exp, sd, m.z5 || Z50);
     const mm = 1 + m.exp / 100, s2 = Math.log(1 + (sd / 100) ** 2 / (mm * mm));
     const probUp = mm > 0 && E.ok(s2) ? E.normCdf((Math.log(mm) - s2 / 2) / Math.sqrt(s2)) : NaN;
-    return { ...row, m, sd, lo80, hi80, lo50, hi50, probUp, econ: m.exp - m.b0, corr: row.h[S.h].corr };
+    return { ...row, m, sd, lo80, hi80, lo50, hi50, probUp, econ: m.exp - m.a, call: E.callFor(m.exp - m.a, S.h, D.call?.over ?? 2, D.call?.under ?? -2), corr: row.h[S.h].corr };
   }).filter(Boolean);
   const spy = out.find((r) => r.s === "SPY");
   out.forEach((r) => { r.vs = spy ? r.m.exp - spy.m.exp : NaN; r.vs12 = spy && E.ok(r.r12) ? r.r12 - spy.r12 : NaN; });
@@ -591,7 +611,7 @@ function boardRows() {
 const boardFiltered = (rows) => rows.filter((r) => S.boardFilter === "all" || (S.boardFilter === "stock" ? r.g === "stock" : FUNDS.has(r.g)));
 const BSORT = { exp: (r) => r.m.exp, prob: (r) => r.probUp, econ: (r) => r.econ, r12: (r) => r.r12, hit: (r) => r.m.hit, sym: (r) => r.s };
 function boardSorted(rows) {
-  const f = BSORT[S.boardSort] || BSORT.exp, dir = S.boardSort === "sym" ? 1 : -1;
+  const f = BSORT[S.boardSort] || BSORT.econ, dir = S.boardSort === "sym" ? 1 : -1;
   return rows.slice().sort((a, b) => { const x = f(a), y = f(b); return (E.ok(x) ? 0 : 1) - (E.ok(y) ? 0 : 1) || (typeof x === "string" ? x.localeCompare(y) : (x - y) * dir); });
 }
 const boardSeg = () => `<div class="seg small boardSeg" role="group" aria-label="Which tickers">${[["all", "All"], ["stock", "Stocks"], ["fund", "Funds and indexes"]]
@@ -604,26 +624,26 @@ PAGE.board = () => {
     return;
   }
   const all = boardRows(), rows = boardSorted(boardFiltered(all)), spy = all.find((r) => r.s === "SPY"), top = rows[0];
-  const beat = all.filter((r) => r.s !== "SPY" && E.ok(r.vs) && r.vs > 0).length;
+  const over = all.filter((r) => r.call === "Overweight").length, under = all.filter((r) => r.call === "Underweight").length;
   const avgEcon = all.length ? all.reduce((t, r) => t + Math.abs(r.econ), 0) / all.length : NaN;
   page("board", `${stepL(0, "Every ticker, compared")}
     <h2 class="title" id="h-board">Which tickers look best right now?</h2>
-    <p class="lede">The whole analysis, run <b>separately for every ticker</b>, each with its own luck test and weights (a bank and a chip maker react to the economy differently). Ranked by best guess for the next ${hz()}, against the market (SPY).</p>
+    <p class="lede">The whole analysis, run <b>separately for every ticker</b>, each with its own luck test and weights (a bank and a chip maker react to the economy differently). Ranked by <b>edge</b> ${tip("edge")}: best guess for the next ${hz()} minus that ticker's required return.</p>
     <div class="row">${boardSeg()}</div>
     <div class="fig" id="boardFig"></div>
-    ${top && spy ? `<p class="take">Highest best guess: <b>${esc(top.s)}</b> (${esc(top.n)}), <b>${sgn(top.m.exp)}</b> vs the market's ${sgn(spy.m.exp)}. ${beat} of ${all.length - 1} tickers are expected to beat SPY. Click a bar to open it.</p>` : ""}
-    <p class="why"><b>Read with care:</b> most of each best guess is the ticker's own long-run average (its "starting point"). Today's economy shifts it by about ${fmt(avgEcon, 1)} points on average. And the ranges are wide and overlap: ${top ? `even ${esc(top.s)}'s middle-half range is ${sgn(top.lo50, 0)} to ${sgn(top.hi50, 0)}` : "a higher best guess is no promise"}.</p>
+    ${top ? `<p class="take">Biggest edge: <b>${esc(top.s)}</b> (${esc(top.n)}), <b>${sgn(top.econ, 1, " pts")}</b> (best guess ${sgn(top.m.exp)} vs required ${sgn(top.m.a)}). ${over} Overweight, ${under} Underweight, ${all.length - over - under} Market weight. Click a bar to open it.</p>` : ""}
+    <p class="why"><b>Read with care:</b> edges average about ${fmt(avgEcon, 1)} points, and the ranges are wide and overlap: ${top ? `even ${esc(top.s)}'s middle-half range is ${sgn(top.lo50, 0)} to ${sgn(top.hi50, 0)}` : "a higher best guess is no promise"}.</p>
     <div class="row">${more("board", `Full leaderboard: all ${all.length}, sortable`)}${more("matrix", "Which inputs matter for which ticker")}</div>`);
   draws.board = () => {
     const el = document.getElementById("boardFig"); if (!el) return;
-    const bars = rows.slice(0, CAP).reverse(), mk = spy ? spy.m.exp : null;
-    plot("boardFig", [{ type: "bar", orientation: "h", x: bars.map((r) => r.m.exp), y: bars.map((r) => r.s),
-      marker: { color: bars.map((r) => (r.s === S.target ? C.ink : mk !== null && r.m.exp >= mk ? C.up : "rgba(148,178,220,.45)")) },
-      customdata: bars.map((r) => [r.n, sgn(r.vs), sgn(r.lo50, 0), sgn(r.hi50, 0), pct(r.probUp, 0), sgn(r.m.b0), sgn(r.econ, 1, " pts")]),
-      hovertemplate: "<b>%{y}</b> · %{customdata[0]}<br>best guess %{x:+.1f}% (%{customdata[1]} vs SPY)<br>half the time %{customdata[2]} to %{customdata[3]} · chance of a gain %{customdata[4]}<br>starting point %{customdata[5]}, economy adds %{customdata[6]}<extra>click to open</extra>" }],
-    { margin: { t: 18, r: 18, b: 34, l: 8 }, bargap: 0.3, xaxis: { title: `Best guess, next ${hz()} (%)`, zeroline: true, zerolinewidth: 1.5, ticksuffix: "%" }, yaxis: { showgrid: false, dtick: 1, tickfont: { size: 11, color: C.ink2 } },
-      shapes: mk === null ? [] : [{ type: "line", xref: "x", yref: "paper", x0: mk, x1: mk, y0: 0, y1: 1, line: { color: C.hold, width: 2, dash: "dot" } }],
-      annotations: mk === null ? [] : [{ x: mk, y: 1, xref: "x", yref: "paper", yanchor: "bottom", text: `Market (SPY) ${sgn(mk)}`, showarrow: false, font: { color: C.hold, size: 12 } }] });
+    const bars = rows.slice(0, CAP).reverse(), thr = (D.call?.over ?? 2) * S.h / 12;
+    plot("boardFig", [{ type: "bar", orientation: "h", x: bars.map((r) => r.econ), y: bars.map((r) => r.s),
+      marker: { color: bars.map((r) => (r.s === S.target ? C.ink : r.call === "Overweight" ? C.up : "rgba(148,178,220,.45)")) },
+      customdata: bars.map((r) => [r.n, r.call, sgn(r.m.exp), sgn(r.m.a), sgn(r.lo50, 0), sgn(r.hi50, 0), pct(r.probUp, 0)]),
+      hovertemplate: "<b>%{y}</b> · %{customdata[0]}<br>edge %{x:+.1f} pts · %{customdata[1]}<br>best guess %{customdata[2]} vs required return %{customdata[3]}<br>half the time %{customdata[4]} to %{customdata[5]} · chance of a gain %{customdata[6]}<extra>click to open</extra>" }],
+    { margin: { t: 18, r: 18, b: 34, l: 8 }, bargap: 0.3, xaxis: { title: `Edge vs required return, next ${hz()} (points)`, zeroline: true, zerolinewidth: 1.5 }, yaxis: { showgrid: false, dtick: 1, tickfont: { size: 11, color: C.ink2 } },
+      shapes: [{ type: "line", xref: "x", yref: "paper", x0: thr, x1: thr, y0: 0, y1: 1, line: { color: C.hold, width: 2, dash: "dot" } }],
+      annotations: [{ x: thr, y: 1, xref: "x", yref: "paper", yanchor: "bottom", text: `Overweight from ${sgn(thr, 1, "")}`, showarrow: false, font: { color: C.hold, size: 12 } }] });
     el.removeAllListeners?.("plotly_click");
     el.on?.("plotly_click", (ev) => { const sym = ev.points?.[0]?.y; if (sym) selectTarget(sym).then(() => goTo("forecast")); });
   };
@@ -643,7 +663,7 @@ PAGE.diagram = () => {
       ticker: S.target, h: S.h, mode: S.manualOn ? "manual" : S.mode, selectP: D.select_p, stressOn: fc.useStress,
       themeOrder: themes().map(([t]) => t).concat(["Other", "Added in the Lab"]),
       inputs: ids.map((c, j) => ({ id: c, name: nameOf(c), theme: themeOf(c), source: D.X[c] ? (meta(c)?.source || "FRED") : "LAB", z: fc.z[j], used: inModel(c), p: pOf(c), weight: w[j], contrib: fc.contrib[j] })),
-      intercept: curFit().intercept, exp: fc.exp, lo50: fc.lo50, hi50: fc.hi50, lo80: fc.lo80, hi80: fc.hi80, probUp: fc.probUp,
+      intercept: fc.anchor + curFit().intercept, exp: fc.exp, lo50: fc.lo50, hi50: fc.hi50, lo80: fc.lo80, hi80: fc.hi80, probUp: fc.probUp,
       months: R.bt.rows.length, missSd: fc.z80 * fc.fixedSd, gaugeNow: s.gaugeNow, gaugeNote: E.ok(s.gaugeNow / R.gMed) ? gaugeWord(s.gaugeNow / R.gMed) : "",
     }, (id) => goTo(id));
   };
@@ -812,12 +832,38 @@ DRAWER.weights = () => {
       r.oninput = () => {
         $(`#o_${CSS.escape(r.dataset.c)}`).textContent = sgn(+r.value, 2, "");
         const ids = pool(), w = manualWeights(), j = ids.indexOf(r.dataset.c); w[j] = +r.value;
-        const z = R.fc.z, exp = ids.reduce((t, c, k) => t + (E.ok(z[k]) ? w[k] * z[k] : 0), curFit().intercept);
+        const z = R.fc.z, exp = ids.reduce((t, c, k) => t + (E.ok(z[k]) ? w[k] * z[k] : 0), R.fc.anchor + curFit().intercept);
         updateEst(exp);
       };
       r.onchange = () => { const saved = store.get(manualKey(), {}); saved[r.dataset.c] = +r.value; store.set(manualKey(), saved); refresh(); };
     });
   } };
+};
+
+// Layer 1: how the required return is built, with every ingredient's source.
+DRAWER.anchor = () => {
+  const A = R.fc.A, h = S.h, sym = esc(S.target), src = D.erp_source || {}, f = (v, d = 2) => fmt(v, d);
+  const rfId = h === 3 ? "TB3MS" : h === 12 ? "GS1" : "TB3MS and GS1", ser = (id) => D.series.find((x) => x.id === id);
+  const link = (u, t) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t));
+  const annual = A.rf + A.betaAdj * A.erp, over = (D.call?.over ?? 2) * h / 12, under = (D.call?.under ?? -2) * h / 12;
+  const past = st().fit?.past_avg;
+  return { title: `The required return for ${sym}`, html: `
+    <p>Before looking at the economy at all, what should ${sym} earn over ${hz()} just for the risk it carries? Finance's standard answer: <b>the safe rate, plus the stock market's extra reward scaled by how much ${sym} moves with the market</b>. That is the <b>required return</b> ${tip("required_return")}. The economic signals then only have to explain the difference.</p>
+    <div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">Value</th><th>Where it comes from</th></tr></thead><tbody>
+      <tr><td>Safe rate for ${hz()} ${tip("risk_free")}</td><td class="n">${f(A.rf)}% a year</td><td>U.S. Treasury yield, ${h === 6 ? "halfway between the 3-month bill (TB3MS) and the 1-year note (GS1)" : rfId === "GS1" ? "1-year note (GS1)" : "3-month bill (TB3MS)"}; Federal Reserve H.15 via ${link(ser(h === 12 ? "GS1" : "TB3MS")?.page_url, "FRED")}</td></tr>
+      <tr><td>Beta, raw ${tip("beta")}</td><td class="n">${f(A.beta, 2)}</td><td>${A.src === "own" ? `How much ${sym}'s monthly returns moved with SPY's over the last 60 months (at least 36 needed). Prices: ${link(tgt().source_url, "Yahoo Finance")}` : `${sym} has under 3 years of prices, so this is the median beta of its group (${esc(tgt().group_name)})`}</td></tr>
+      <tr><td>Beta, adjusted</td><td class="n">${f(A.betaAdj, 2)}</td><td>0.67 × raw + 0.33. Betas drift toward 1 over time (Blume, 1971), so extreme ones are pulled in a little.</td></tr>
+      <tr><td>Market's risk premium ${tip("erp")}</td><td class="n">${f(A.erp)}% a year</td><td>${src.kind === "fallback" ? `<b class="neg">Stand-in value:</b> Damodaran's data couldn't be downloaded.` : `Aswath Damodaran (NYU Stern), implied equity risk premium: what the S&P 500's price implies investors expect above Treasuries. ${link(src.page_url, "Source")}${src.last_date ? `, latest month ${esc(src.last_date.slice(0, 7))}` : ""}.`}</td></tr>
+    </tbody></table></div>
+    <h3>The math, step by step</h3>
+    <ol class="msteps">
+      <li>Adjusted beta = 0.67 × ${f(A.beta, 3)} + 0.33 = <b>${f(A.betaAdj, 3)}</b></li>
+      <li>Per year: ${f(A.rf)}% + ${f(A.betaAdj, 3)} × ${f(A.erp)}% = <b>${f(annual)}%</b></li>
+      <li>Over ${hz()}: ${f(annual)}% × ${h}/12 = <b>${sgn(A.value, 2)}</b> (the required return)</li>
+      <li>Best guess ${sgn(R.fc.exp, 2)} − required return ${sgn(A.value, 2)} = edge <b>${sgn(R.fc.edge, 2, " pts")}</b></li>
+      <li>Call: Overweight if the edge is ${sgn(over, 2, "")} or more, Underweight if ${sgn(under, 2, "")} or less (2 points a year, scaled to ${hz()}), otherwise Market weight → <b class="${callCls(R.fc.call)}">${esc(R.fc.call)}</b></li>
+    </ol>
+    <p class="small">Every ingredient is taken as it was known at the time, also in the month-by-month replay: the beta only from past prices, the premium only once Damodaran published it (monthly from September 2008; before that his year-end figure, from the following January). Known simplification: his premium is measured over the 10-year Treasury bond, while the safe rate here is a short-term one, so the required return is a little low when long rates sit above short ones.${E.ok(past) ? ` For reference only: ${sym}'s own average ${S.h}-month return since ${esc(tgt().first_month)} was ${sgn(past)}. The forecast used to start from that number; it no longer does, because a single ticker's past average mostly reflects luck that already happened.` : ""}</p>` };
 };
 
 DRAWER.scorecard = () => {
@@ -857,12 +903,12 @@ DRAWER.board = () => {
   return { title: "Leaderboard: every ticker", html: `
     <p>Each row is a separate model: that ticker's own luck test, weights and honest replay, ${hz()} ahead, using ${S.mode === "sel" && !S.manualOn ? "only the inputs that passed for it" : "all inputs, shrunk"}${S.stressOn ? " and the stress-aware range" : ""}. Click a column to sort, a row to open that ticker.</p>
     <div class="row">${boardSeg()}</div>
-    <div class="tscroll"><table class="board"><thead><tr><th>#</th>${th("sym", "Ticker", false)}${th("exp", "Best guess")}<th class="n">vs SPY</th><th class="n">Half the time</th>${th("prob", "Chance of a gain")}${th("econ", "Economy's push")}<th>Biggest driver</th><th class="n">Inputs passed</th>${th("hit", "Replay: right calls")}<th class="n">Replay vs holding /yr</th>${th("r12", "Last 12 months")}</tr></thead>
+    <div class="tscroll"><table class="board"><thead><tr><th>#</th>${th("sym", "Ticker", false)}${th("exp", "Best guess")}<th class="n">vs SPY</th><th class="n">Half the time</th>${th("prob", "Chance of a gain")}${th("econ", "Edge")}<th>Call</th><th>Biggest driver</th><th class="n">Inputs passed</th>${th("hit", "Replay: right calls")}<th class="n">Replay vs holding /yr</th>${th("r12", "Last 12 months")}</tr></thead>
     <tbody>${rows.map((r, i) => `<tr data-sym="${esc(r.s)}" class="${r.s === S.target ? "cur" : ""}"><td class="n">${i + 1}</td><td><b>${esc(r.s)}</b> <span class="small">${esc(r.n)}</span></td>
       <td class="n ${cls(r.m.exp)}">${sgn(r.m.exp)}</td><td class="n ${cls(r.vs)}">${sgn(r.vs, 1, "")}</td><td class="n">${sgn(r.lo50, 0, "")} to ${sgn(r.hi50, 0)}</td><td class="n">${pct(r.probUp, 0)}</td>
-      <td class="n ${cls(r.econ)}">${sgn(r.econ, 1, "")}</td><td class="small">${r.m.top ? `${esc(nameOf(r.m.top[0]))} (${sgn(r.m.top[1], 1, "")})` : "—"}</td><td class="n">${r.m.used}</td>
+      <td class="n ${cls(r.econ)}">${sgn(r.econ, 1, "")}</td><td class="small ${callCls(r.call)}">${esc(r.call)}</td><td class="small">${r.m.top ? `${esc(nameOf(r.m.top[0]))} (${sgn(r.m.top[1], 1, "")})` : "—"}</td><td class="n">${r.m.used}</td>
       <td class="n">${pct(r.m.hit, 0)}</td><td class="n">${pct(r.m.cagr, 1)} vs ${pct(r.m.hold, 1)}</td><td class="n ${cls(r.r12)}">${sgn(r.r12, 0)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="small">"Economy's push" = best guess minus the ticker's starting point (its own long-run average). "Last 12 months" is what actually happened, not a forecast. Replay numbers come from the honest month-by-month test (Appendix: Would it have worked?).</p>`,
+    <p class="small">"Edge" = best guess minus the ticker's required return (safe rate + its beta × the market's risk premium). Overweight at ${sgn((D.call?.over ?? 2) * S.h / 12, 1, "")} points or more, Underweight at ${sgn((D.call?.under ?? -2) * S.h / 12, 1, "")} or less. "Last 12 months" is what actually happened, not a forecast. Replay numbers come from the honest month-by-month test (Appendix: Would it have worked?).</p>`,
     draw() {
       $$("#drawerBody th.sortable").forEach((h) => (h.onclick = () => { S.boardSort = h.dataset.bs; redrawDrawer(); }));
       $$("#drawerBody tr[data-sym]").forEach((tr) => (tr.onclick = () => { closeDrawer(); selectTarget(tr.dataset.sym).then(() => goTo("forecast")); }));
@@ -914,7 +960,7 @@ function methodMarkdown() {
   L.push(`# How prophet-maxxing calculates its forecasts`, ``,
     `Generated ${etTime(new Date().toISOString())} for **${t.symbol}** (${t.label}), **${S.h}-month** horizon, model: ${mode}, range: ${fc.useStress ? "stress-aware" : "fixed"}. Data last refreshed ${etTime(D.built_at_iso || D.built_at_utc)}.`, ``,
     `## Summary`, ``,
-    `For each ticker and horizon, we ask: given what the economy looks like today, what return should we expect over the next h months, and how far off could that guess be? We (1) collect ${D.inputs.length} public economic series, using each only after its publication date; (2) convert each to a z-score (how unusual it is); (3) test each input's historical link with the ticker's future returns using a test that corrects for overlapping periods ("the luck test"); (4) fit weights with ridge regression, which deliberately shrinks them toward zero; (5) forecast = starting point + sum of weight × today's z-score; (6) replay history month by month, refitting with only data available at the time, to measure honest out-of-sample errors; (7) build the range from those honest errors, scaled by how volatile the ticker is right now. Every ticker gets its own luck test, weights, replay and range.`, ``,
+    `For each ticker and horizon, we ask: given what the economy looks like today, what return should we expect over the next h months, and how far off could that guess be? We (1) collect ${D.inputs.length} public economic series, using each only after its publication date; (2) convert each to a z-score (how unusual it is); (3) test each input's historical link with the ticker's future returns using a test that corrects for overlapping periods ("the luck test"); (4) fit weights with ridge regression, which deliberately shrinks them toward zero; (5) forecast = required return (safe Treasury rate + the ticker's beta × the market's risk premium) + sum of weight × today's z-score; edge = forecast − required return; (6) replay history month by month, refitting with only data available at the time, to measure honest out-of-sample errors; (7) build the range from those honest errors, scaled by how volatile the ticker is right now. Every ticker gets its own luck test, weights, replay and range.`, ``,
     `## 1. What is predicted`, ``,
     `- The target is the forward return \`y(t) = P(t+h) / P(t) − 1\`, in percent, where P is the month-end closing price adjusted for dividends and splits (Yahoo Finance, daily, collapsed to the last trading day of each month). The current unfinished month is dropped.`,
     `- Horizons: ${D.horizons.join(", ")} months. Analysis starts ${D.analysis_start}.`, ``,
@@ -933,19 +979,20 @@ function methodMarkdown() {
     `- In the replay (section 6), each month's z-score uses only the mean and standard deviation of data up to that month (an expanding window, at least 36 months), so the scale itself never peeks at the future.`,
     `- For today's fitted weights and forecast, z-scores use the full history. If a series' latest value isn't out yet, its last value is carried forward for up to 2 months.`, ``,
     `## 4. The luck test (statistical significance), per ticker`, ``,
-    `- For each input separately, regress the ticker's forward return on the input's z-score: \`y = a + b·z\`.`,
+    `- For each input separately, regress the ticker's forward return minus its required return on the input's z-score: \`y − A = a + b·z\`.`,
     `- Forward returns over h months overlap (consecutive 3-month windows share 2 months), which makes ordinary t-tests far too confident. So the t-statistic of b uses **Newey–West (HAC) standard errors** with a Bartlett kernel and h lags.`,
     `- An input **passes** if |t| > ${f2(D.select_t, 3)}, i.e. p < ${D.select_p} two-sided. Inputs that fail get weight zero (in the default mode).`,
     `- This is done **separately for every ticker and horizon**, so each ticker ends up with its own set of inputs. ${t.symbol} at ${S.h} months: ${(st().selected || []).length} of ${D.inputs.length} pass${(st().selected || []).length ? ` (${st().selected.map(nameOf).join(", ")})` : ""}.`,
     `- Caveat: with ${D.inputs.length} inputs, about ${f2(D.inputs.length * D.select_p, 1)} would pass by pure chance even if none mattered. A pass is a hint, not proof.`, ``,
     `## 5. Weights (ridge regression) and today's forecast`, ``,
-    `- Among the inputs used, fit \`y = b0 + Σ βj·zj\` by **ridge regression**: minimize \`Σ (y − b0 − Σ βj zj)² + α·n·Σ βj²\`, with α = ${D.ridge_alpha} and n = number of months. Closed form: \`β = (Zcᵀ Zc + α n I)⁻¹ Zcᵀ yc\` (centered data), \`b0 = mean(y) − mean(z)·β\`.`,
-    `- α = ${D.ridge_alpha} is strong shrinkage: unless the evidence is strong, weights stay near zero and the forecast stays near the ticker's own long-run average return (b0). It was chosen by testing α on replays before 2015 and confirmed on 2015 onward: it shrank out-of-sample errors (narrower honest ranges) and slightly improved the replay's returns and hit rate.`,
-    `- A weight is "percentage points of return per one standard deviation of the input". Forecast: \`best guess = b0 + Σ βj × zj(today)\`.`,
+    `- **Required return (anchor):** \`A = (rf_h + β_adj × ERP) × h/12\`. rf_h = Treasury yield for the horizon (3 months: TB3MS; 12 months: GS1; 6 months: halfway-interpolated), as of that month. β = 60-month beta of monthly returns vs SPY using only past months (needs 36; otherwise the median of its group), β_adj = 0.67β + 0.33 (Blume). ERP = Damodaran's implied equity risk premium (monthly from Sep 2008, his year-end figure before that, each used only once published). Note: his ERP is measured over the 10-year bond, while rf_h is a bill rate.`,
+    `- Among the inputs used, fit \`y − A = Σ βj·(zj − mean zj)\` by **ridge regression** (no free intercept, so with every input at its usual level the forecast is the required return): minimize \`Σ (y − A − Σ βj zj − c)² + α·n·Σ βj²\`, with α = ${D.ridge_alpha} and n = number of months. Closed form: \`β = (Zcᵀ Zc + α n I)⁻¹ Zcᵀ yc\` (centered data), \`c = −mean(z)·β\`. The ticker's own past average return is no longer used.`,
+    `- α = ${D.ridge_alpha} is strong shrinkage: unless the evidence is strong, weights stay near zero and the forecast stays near the ticker's required return. It was chosen by testing α on replays before 2015 and confirmed on 2015 onward: it shrank out-of-sample errors (narrower honest ranges) and slightly improved the replay's returns and hit rate.`,
+    `- A weight is "percentage points of return per one standard deviation of the input". Forecast: \`best guess = A + c + Σ βj × zj(today)\`; **edge** = best guess − A; call: Overweight if edge ≥ ${f2((D.call?.over ?? 2) * S.h / 12)}, Underweight if ≤ ${f2((D.call?.under ?? -2) * S.h / 12)} (±2 points a year, scaled to h).`,
     `- "All inputs, shrunk" mode skips the luck test and lets ridge shrink every input instead.`,
-    ``, `**${t.symbol}, ${S.h} months, right now:** starting point b0 = ${f2(fit.intercept)}%, fit on ${fit.months || "n/a"} months, R² = ${f2(fit.r_squared, 3)} (share of past ups and downs explained).`);
+    ``, `**${t.symbol}, ${S.h} months, right now:** required return A = (${f2(fc.A.rf)} + ${f2(fc.A.betaAdj, 3)} × ${f2(fc.A.erp)}) × ${S.h}/12 = ${f2(fc.anchor)}% (raw beta ${f2(fc.A.beta, 3)}, ${fc.A.src === "own" ? "own history" : "group median"}); fit on ${fit.months || "n/a"} months, R² vs the required return = ${f2(fit.r_squared, 3)}${E.ok(st().fit?.past_avg) ? `; past average return ${f2(st().fit.past_avg)}% (reference only)` : ""}.`);
   used.sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).forEach((i) => L.push(`- ${nameOf(i.c)}: z = ${f2(i.z)}, weight = ${f2(i.w, 3)} → ${i.v >= 0 ? "+" : ""}${f2(i.v)} points${E.ok(i.p) ? ` (p = ${f2(i.p, 3)})` : ""}`));
-  L.push(`- **Best guess = ${f2(fit.intercept)} + (${f2(fc.exp - fit.intercept)}) = ${f2(fc.exp)}%.**`, ``,
+  L.push(`- **Best guess = ${f2(fc.anchor)} + (${f2(fc.exp - fc.anchor)}) = ${f2(fc.exp)}%. Edge ${f2(fc.edge)} points: ${fc.call}.**`, ``,
     `## 6. The honest replay (walk-forward backtest)`, ``,
     `- Go to each past month t in turn. Use only months s whose outcome was already known at t (\`s + h ≤ t\`), and require at least 60 of them.`,
     `- On that training data only: recompute z-scores (expanding window), redo the luck test, refit the ridge weights. Then forecast month t and record the miss \`e(t) = actual − forecast\`.`,
@@ -961,8 +1008,8 @@ function methodMarkdown() {
     `- **${t.symbol} now:** bumpiness ${f2(sr.gaugeNow, 1)}% a year (typical ${f2(R.gMed, 1)}%), sd ${f2(fc.sd, 1)} points (fixed would be ${f2(fc.fixedSd, 1)}), t-adjusted 80% multiplier ${f2(fc.z80, 3)} (normal: 1.282). Half the time ${f2(fc.lo50, 1)}% to ${f2(fc.hi50, 1)}%; 8 in 10 ${f2(fc.lo80, 1)}% to ${f2(fc.hi80, 1)}%; chance of a gain ${pct(fc.probUp, 0)}.`,
     `- **Is it honest?** In ${t.symbol}'s replay the stress-aware 80% range contained ${pct(sr.stress?.coverage, 0)} of outcomes (fixed: ${pct(sr.fixed?.coverage, 0)}). Across all ${D.targets.length} tickers and 4 horizons: about 81% (79–83% at each horizon) and 52% for the middle-half range; about 8% narrower than the fixed range. The update fails automatically if this drifts.`, ``,
     `## 8. Leaderboard`, ``,
-    `- The full procedure above is run separately for every ticker (its own luck test, weights, replay and range), with the page's own calculation code, and ranked by best guess. "vs SPY" subtracts the S&P 500 fund's best guess. "Economy's push" = best guess − starting point.`,
-    `- Most of a best guess is the ticker's own long-run average; the economic push is usually a few points, and ranges overlap heavily. A ranking is a statistical tilt, not a prediction of which ticker will win.`, ``,
+    `- The full procedure above is run separately for every ticker (its own luck test, weights, replay and range), with the page's own calculation code, and ranked by edge (best guess − required return).`,
+    `- Most of a best guess is the ticker's required return; the economic push is usually a few points, and ranges overlap heavily. A ranking is a statistical tilt, not a prediction of which ticker will win.`, ``,
     `## 9. Variable Lab`, ``,
     `- Each extra candidate (series that start after 2000, and the ticker's own 12-month trend, volatility and price vs its 5-year average) is added to the inputs on its own and put through the same replay; we compare the honest 80% range width, replay return and hit rate on the same months. Switching candidates on refits the model in the browser.`, ``,
     ...stratMarkdown(),
@@ -1099,10 +1146,12 @@ function updateEst(preview = null) {
   const fc = R.fc, exp = preview ?? fc.exp, key = `${S.target}|${S.h}`;
   const d = estLast && estLast.key === key ? exp - estLast.exp : 0;
   el.classList.toggle("preview", preview !== null);
-  el.innerHTML = `<span class="el">Today's estimate<br><b>${esc(S.target)}</b><span class="l2"> · next ${hz()}</span></span>
-    <span class="ev ${cls(exp)}">${sgn(exp)}</span>
+  // headline = edge vs the required return (and the call), not the raw best guess
+  const edge = exp - fc.anchor, call = E.callFor(edge, S.h, D.call?.over ?? 2, D.call?.under ?? -2);
+  el.innerHTML = `<span class="el">Edge vs required · ${esc(call)}<br><b>${esc(S.target)}</b><span class="l2"> · next ${hz()}</span></span>
+    <span class="ev ${cls(edge)}">${sgn(edge, 1, "")}<span class="u"> pts</span></span>
     <span class="ed ${cls(d)}">${Math.abs(d) >= 0.05 ? (d > 0 ? "▲ " : "▼ ") + Math.abs(d).toFixed(1) : ""}</span>`;
-  el.setAttribute("aria-label", `Today's estimate for ${S.target}, next ${hz()}: ${sgn(exp)}. Open the full answer.`);
+  el.setAttribute("aria-label", `${S.target}, next ${hz()}: edge ${sgn(edge, 1, " points")} vs its required return, ${call}; best guess ${sgn(exp)}. Open the full answer.`);
   if (Math.abs(d) >= 0.05) {
     el.classList.add("bump"); clearTimeout(estTimer);
     estTimer = setTimeout(() => el.classList.remove("bump"), 2600);
@@ -1129,7 +1178,7 @@ function renderInUse() {
   $("#inUsePop").innerHTML = `<div class="iu-h"><b>${items.length} of ${N}</b> feed ${esc(S.target)}'s forecast <span>(${why})</span></div>
     ${items.length ? `<table><thead><tr><th>Input</th><th>Theme</th><th class="n">Today</th><th class="n">Weight</th><th class="n">Push</th></tr></thead><tbody>
       ${items.map((i) => `<tr title="${esc(meta(i.c)?.plain || "")}"><td>${esc(nameOf(i.c))}</td><td class="small">${esc(themeOf(i.c))}</td><td class="n">${sgn(i.z, 1, "")}</td><td class="n">${sgn(i.w, 2, "")}</td><td class="n ${cls(i.v)}">${sgn(i.v, 2, "")}</td></tr>`).join("")}</tbody></table>`
-      : `<p class="small">None passed for ${esc(S.target)}, so the forecast is just its long-run average.</p>`}
+      : `<p class="small">None passed for ${esc(S.target)}, so the forecast is just its required return.</p>`}
     <p class="small">"Today" is how unusual the input is (z-score); push = weight × today, in points. ${N - items.length} other inputs aren't used for this ticker.</p>
     <div class="row"><button type="button" class="more" data-drawer="weights">Weights</button><button type="button" class="more" data-drawer="matrix">Compare tickers</button></div>`;
 }

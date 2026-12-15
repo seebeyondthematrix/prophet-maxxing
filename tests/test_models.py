@@ -147,3 +147,99 @@ def test_bumpiness_reads_recent_daily_swings_at_month_end():
     assert list(g.index) == list(months)
     calm, stormy = g["2020-06":"2020-12"].mean(), g["2021-06":"2021-12"].mean()
     assert 10 < calm < 22 and 35 < stormy < 60  # annualized %: 1% a day ~ 16, 3% ~ 48
+
+
+# ---------- Layer 1: required return (anchor) ----------
+
+def test_anchor_hand_calculation():
+    from quant.anchor import anchor_series, blume
+    assert abs(blume(1.2) - 1.134) < 1e-12
+    one = lambda v: pd.Series([v], index=IDX[:1])
+    # rf 4%, beta 1.2 (adjusted 1.134), ERP 5%, 6 months: (4 + 1.134*5) * 6/12 = 4.835
+    a = anchor_series(one(4.0), one(5.0), one(1.2), 6)
+    assert abs(a.iloc[0] - 4.835) < 1e-12
+    # a bond-like ticker (beta 0) earns the risk-free rate plus a third of the premium (Blume pull to 1)
+    assert abs(anchor_series(one(4.0), one(5.0), one(0.0), 12).iloc[0] - (4 + 0.33 * 5)) < 1e-12
+
+
+def test_rolling_beta_recovers_planted_beta_and_falls_back_to_group():
+    from quant.anchor import fill_with_group, rolling_beta
+    rng = np.random.default_rng(5)
+    m = rng.normal(0.8, 4, len(IDX))
+    a = 0.2 + 1.5 * m + rng.normal(0, 1, len(IDX))
+    mkt = pd.Series(100 * np.cumprod(1 + m / 100), index=IDX)
+    px = pd.Series(100 * np.cumprod(1 + a / 100), index=IDX)
+    b = rolling_beta(px, mkt)
+    assert b.iloc[:35].isna().all() and b.iloc[36:].notna().all()   # needs 36 months of returns
+    assert abs(b.iloc[-1] - 1.5) < 0.15
+    young = px.copy(); young.iloc[:250] = np.nan                       # only 50 months of history
+    bb = {"OLD": b, "YOUNG": rolling_beta(young, mkt)}
+    filled, src = fill_with_group(bb, {"OLD": "stock", "YOUNG": "stock"}, IDX)
+    t = IDX[260]
+    assert src["YOUNG"][t] == "group" and filled["YOUNG"][t] == b[t]
+    assert src["OLD"][t] == "own"
+
+
+def test_erp_point_in_time_splice():
+    from quant.anchor import erp_point_in_time
+    months = pd.date_range("2007-01-31", "2009-03-31", freq="ME")
+    annual = pd.Series([0.05, 0.06, 0.07], index=[2006, 2007, 2008])
+    monthly = pd.Series([0.042, 0.045], index=pd.to_datetime(["2008-09-01", "2008-10-01"]))
+    e = erp_point_in_time(monthly, annual, months)
+    assert e["2007-01-31"] == 5.0                      # 2006 year-end value, public end of Jan 2007
+    assert e["2007-12-31"] == 5.0 and e["2008-01-31"] == 6.0
+    assert e["2008-08-31"] == 6.0 and e["2008-09-30"] == 4.2   # monthly series takes over
+    assert e["2009-02-28"] == 4.5                      # 2008 annual value is ignored once monthly exists
+    assert erp_point_in_time(None, None, months).isna().all()  # caller then uses the 4.5% fallback
+
+
+def test_anchor_has_no_lookahead():
+    """Delaying when an input becomes public, or changing anything after month t, never changes
+    the anchor or the replay forecasts made before t."""
+    from quant.anchor import anchor_series, erp_point_in_time, rolling_beta
+    X, px = _synthetic()
+    rng = np.random.default_rng(9)
+    mkt = px * np.exp(np.cumsum(rng.normal(0, 0.02, len(IDX))))
+    rf = pd.Series(2 + np.sin(np.arange(len(IDX)) / 20), index=IDX)
+    annual = pd.Series(np.linspace(0.04, 0.06, 30), index=range(1975, 2005))
+    monthly = pd.Series(np.linspace(0.05, 0.04, 120), index=pd.date_range("2008-09-01", periods=120, freq="MS"))
+
+    def run(px_, mkt_, rf_, monthly_):
+        anc = anchor_series(rf_, erp_point_in_time(monthly_, annual, IDX), rolling_beta(px_, mkt_).reindex(IDX), 3)
+        return anc, walk_forward(X, px_, None, horizon=3, min_train=60, anchor=anc).table["predicted_%"]
+
+    a0, p0 = run(px, mkt, rf, monthly)
+    cut = IDX[200]
+    late_mkt, late_rf = mkt.copy(), rf.copy()
+    late_mkt[late_mkt.index > cut] *= 1.7
+    late_rf[late_rf.index > cut] += 3
+    late_monthly = monthly.copy()
+    late_monthly.index = late_monthly.index + pd.offsets.MonthBegin(2)   # published two months later
+    a1, p1 = run(px, late_mkt, late_rf, monthly)
+    early = a0.index[a0.index <= cut]
+    pd.testing.assert_series_equal(a0[early], a1[early])
+    pe = p0.index[p0.index <= cut - pd.offsets.MonthEnd(3)]
+    pd.testing.assert_series_equal(p0[pe], p1[pe])
+    a2, _ = run(px, mkt, rf, late_monthly)
+    before = a0.index[a0.index < pd.Timestamp("2008-09-30")]
+    pd.testing.assert_series_equal(a0[before], a2[before])   # later publication can't move earlier values
+
+
+def test_replay_with_no_inputs_equals_anchor():
+    X, px = _synthetic()
+    anc = pd.Series(np.linspace(1, 3, len(IDX)), index=IDX)
+    noise = X[["NOISE"]] * 0 + np.random.default_rng(2).normal(0, 1, (len(IDX), 1)) * 1e-9
+    bt = walk_forward(noise, px, None, horizon=3, min_train=60, select_p=1e-12, anchor=anc)  # nothing passes
+    assert (bt.table["inputs_used"] == 0).all()
+    assert np.allclose(bt.table["predicted_%"], anc.reindex(bt.table.index))
+    fit = fit_weights(X, forward_returns(px, 3), 3, anchor=anc, use=[])
+    assert fit.intercept == 0 and (fit.weights == 0).all()
+    assert abs(fit.past_avg - forward_returns(px, 3).dropna().mean()) < 1e-9   # kept for reference only
+
+
+def test_call_thresholds_scale_with_horizon():
+    from quant.anchor import call_for
+    assert call_for(2.0, 12) == "Overweight" and call_for(1.99, 12) == "Market weight"
+    assert call_for(-2.0, 12) == "Underweight"
+    assert call_for(0.5, 3) == "Overweight" and call_for(0.49, 3) == "Market weight"   # 2 * 3/12
+    assert call_for(float("nan"), 6) == "n/a"

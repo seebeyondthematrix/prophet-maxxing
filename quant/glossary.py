@@ -62,4 +62,16 @@ HELP = {
                 "time. Close to 80% means the range is honest; much higher means it was wider than needed.",
     "lab_width": "Width of the 80% forecast range, in percentage points, measured on honest backtests. If adding a "
                  "variable makes the model's misses smaller, the range gets narrower (a negative change).",
+    "required_return": "What this ticker should earn over the period just for the market risk it carries, before "
+                       "looking at the economy: the safe Treasury rate plus its beta times the stock market's extra "
+                       "reward (the equity risk premium). The forecast starts here.",
+    "beta": "How much the ticker tends to move when the whole market (SPY) moves 1%. 1 = in step with the market, "
+            "1.5 = 50% more, 0 = unrelated (like many bond funds). Measured on the last 60 months of returns.",
+    "erp": "Equity risk premium: the extra return per year investors expect from stocks over safe Treasury bonds. We "
+           "use Aswath Damodaran's monthly estimate, worked out from what S&P 500 prices imply.",
+    "risk_free": "What a U.S. Treasury of about the same length pays per year. You could earn this with almost no risk.",
+    "edge": "Best guess minus the required return, in percentage points over the period. Positive: today's economy "
+            "points to more than the ticker's risk alone would earn. Edges are usually small; big ones deserve doubt.",
+    "call": "Overweight: edge of at least +2 points a year (scaled to the period), so hold more than its normal share. "
+            "Underweight: -2 or below, hold less. Market weight: in between, hold the normal share.",
 }

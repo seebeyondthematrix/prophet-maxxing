@@ -103,17 +103,17 @@
       out.push(`</g>`);
     });
 
-    // starting point -> add up -> forecast -> answer
+    // required return -> add up -> forecast -> answer
     const sp = { x: xS - 62, y: Math.max(60, yMid - 120), w: 124, h: 50 };
-    out.push(node(sp.x, sp.y, sp.w, sp.h, "Starting point", sg(m.intercept, 1, "%"), "",
-      "The forecast when every input is exactly normal: roughly the ticker's average return over this horizon."));
+    out.push(node(sp.x, sp.y, sp.w, sp.h, "Required return", sg(m.intercept, 1, "%"), "",
+      "The forecast when every input is exactly normal: the safe Treasury rate plus the ticker's beta times the market's risk premium, over this horizon."));
     out.push(edge(`M${xS} ${sp.y + sp.h} L ${xS} ${yMid - 30}`, CY, 1.6, true));
-    out.push(`<g class="node" data-tip="Adds the starting point and every input's push into one number."><circle cx="${xS}" cy="${yMid}" r="30"/>
+    out.push(`<g class="node" data-tip="Adds the required return and every input's push into one number."><circle cx="${xS}" cy="${yMid}" r="30"/>
       <text x="${xS}" y="${yMid + 9}" text-anchor="middle" style="font-size:26px;fill:#EAF0F8;font-weight:300">Σ</text></g>`);
     out.push(edge(`M${xS + 30} ${yMid} L 870 ${yMid}`, CY, 3, true));
     const fy = yMid - 34;
     out.push(node(872, fy, 160, 68, "Best guess", sg(m.exp, 1, "%"), `next ${m.h} months`,
-      "Starting point plus every push. This is the single most likely number, but on its own it says nothing about how sure we are."));
+      "Required return plus every push. This is the single most likely number, but on its own it says nothing about how sure we are."));
     // answer
     const ay = yMid - 62, ah = 124;
     out.push(`<g class="node hot" data-tip="The full answer: best guess, the range it usually lands in, and the chance of a gain."><rect x="1060" y="${ay}" width="172" height="${ah}" rx="14"/>

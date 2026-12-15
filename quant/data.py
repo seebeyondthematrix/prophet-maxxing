@@ -302,3 +302,53 @@ def monthly_prices(px: pd.Series) -> pd.Series:
     if len(m) and m.index[-1] > pd.Timestamp.today().normalize():
         m = m.iloc[:-1]
     return m
+
+
+# ---------- Damodaran implied equity risk premium (layer 1 anchor) ----------
+# Aswath Damodaran, NYU Stern, "Implied Equity Risk Premiums" (free to use with citation).
+ERP_MONTHLY_URL = "https://pages.stern.nyu.edu/~adamodar/pc/implprem/ERPbymonth.xlsx"
+ERP_ANNUAL_URL = "https://pages.stern.nyu.edu/~adamodar/pc/datasets/histimpl.xls"
+ERP_PAGE_URL = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/implpr.html"
+
+
+def _find_col(df: pd.DataFrame, header_row: int, name: str) -> int:
+    hdr = [str(v).strip() for v in df.iloc[header_row].tolist()]
+    return hdr.index(name)
+
+
+def fetch_damodaran_erp(refresh: bool = False) -> tuple[pd.Series | None, pd.Series | None]:
+    """(monthly, annual) implied ERP as decimals. monthly: indexed by 'start of month' date
+    (Sep 2008 on, column "ERP (T12m)"); annual: indexed by year (1960 on, "Implied ERP (FCFE)").
+    Either may be None if it could not be downloaded and is not cached."""
+    out = []
+    for key, url in [("ERP_MONTHLY", ERP_MONTHLY_URL), ("ERP_ANNUAL", ERP_ANNUAL_URL)]:
+        s = None if refresh else _read_cache(key)
+        if s is None:
+            try:
+                df = pd.read_excel(io.BytesIO(_get(url).content), sheet_name=0, header=None)
+                if key == "ERP_MONTHLY":
+                    hr = int(df.index[df.iloc[:, 0].astype(str).str.strip() == "Start of month"][0])
+                    c = _find_col(df, hr, "ERP (T12m)")
+                    body = df.iloc[hr + 1:]
+                    s = pd.Series(pd.to_numeric(body.iloc[:, c], errors="coerce").values,
+                                  index=pd.to_datetime(body.iloc[:, 0], errors="coerce"), name=key)
+                    s = s[s.index.notna()]
+                else:
+                    hr = int(df.index[df.iloc[:, 0].astype(str).str.strip() == "Year"][0])
+                    c = _find_col(df, hr, "Implied ERP (FCFE)")
+                    body = df.iloc[hr + 1:]
+                    yrs = pd.to_numeric(body.iloc[:, 0], errors="coerce")
+                    s = pd.Series(pd.to_numeric(body.iloc[:, c], errors="coerce").values,
+                                  index=pd.to_datetime([f"{int(y)}-12-31" if pd.notna(y) else None for y in yrs]), name=key)
+                    s = s[s.index.notna()]
+                s = s.dropna()
+                if s.empty or not s.between(-0.05, 0.2).all():
+                    raise ValueError("unexpected values")
+                _write_cache(key, s, url)
+            except Exception as e:  # cached copy if we have one; else the caller falls back
+                print("FAILED", key, e, flush=True)
+                s = _read_cache(key)
+        if s is not None and key == "ERP_ANNUAL":
+            s = pd.Series(s.values, index=pd.DatetimeIndex(s.index).year, name=key)
+        out.append(s)
+    return out[0], out[1]

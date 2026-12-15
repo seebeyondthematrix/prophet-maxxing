@@ -21,12 +21,13 @@ import numpy as np
 import pandas as pd
 
 from quant import data
-from quant.catalog import (CASH_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTER_SERIES, THEMES, TRANSFORMS,
+from quant.anchor import anchor_series, blume, call_for, erp_point_in_time, fill_with_group, horizon_rf, rolling_beta
+from quant.catalog import (CASH_SERIES, GS1_SERIES, LAB_CANDIDATES, PRICE_CANDIDATES, STARTER_SERIES, THEMES, TRANSFORMS,
                            WEATHER_SERIES, custom_series)
 from quant.features import build_feature_frame, forward_returns, transform_series
 from quant.glossary import HELP
 from quant.lab import bumpiness, compare as lab_compare, link as lab_link, price_features, price_vs_history
-from quant.models import correlation_table, critical_t, fit_weights, walk_forward
+from quant.models import correlation_table, critical_t, fit_weights, make_forecast, walk_forward
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
@@ -64,7 +65,12 @@ GROUPS = {"index": "Indexes", "sector": "Sectors", "industry": "Industries", "in
 
 def _fit_json(fit) -> dict:
     return {"intercept": fit.intercept, "weights": fit.weights.to_dict(), "t_stats": fit.t_stats.to_dict(),
-            "r_squared": fit.r_squared, "months": fit.months, "resid_sd": fit.resid_sd}
+            "r_squared": fit.r_squared, "months": fit.months, "resid_sd": fit.resid_sd, "past_avg": fit.past_avg}
+
+
+def _last(s: pd.Series):
+    s = s.dropna()
+    return float(s.iloc[-1]) if len(s) else float("nan")
 
 
 def _check_json(bt) -> dict:
@@ -103,6 +109,8 @@ def main(refresh: bool = True) -> dict:
             errors.append(f"{k}: {e}")
             print("FAILED", k, e, flush=True)
     cash_raw = data.fetch_fred(CASH_SERIES, refresh=refresh)
+    gs1_raw = data.fetch_fred(GS1_SERIES, refresh=refresh)
+    erp_monthly, erp_annual = data.fetch_damodaran_erp(refresh=refresh)
     specs = {k: specs[k] for k in raws}
     lab_raws = {}
     for k, (cat, s) in lab_specs.items():
@@ -118,6 +126,17 @@ def main(refresh: bool = True) -> dict:
     X = _round6(X[X.index >= start])
     months = X.index
     cash_m = _round6(transform_series(cash_raw, CASH_SERIES))
+    # ---- layer 1: required return (anchor) ingredients, each as public at month t ----
+    gs1_m = _round6(transform_series(gs1_raw, GS1_SERIES))
+    rf = {h: _round6(v) for h, v in horizon_rf(cash_m, gs1_m, months).items()}
+    erp = erp_point_in_time(erp_monthly, erp_annual, months)
+    erp_kind = "damodaran"
+    if erp.isna().all():
+        erp_kind = "fallback"
+        erp = pd.Series(float(cfg.get("erp_fallback", 4.5)), index=months)
+        errors.append("Damodaran equity risk premium unavailable: using a constant 4.5%")
+    erp = _round6(erp.ffill())
+    call_cfg = {"over": float(cfg.get("call", {}).get("over", 2)), "under": float(cfg.get("call", {}).get("under", -2))}
     lab_X = {k: _round6(transform_series(r, lab_specs[k][1]).reindex(months)) for k, r in lab_raws.items()}
     lab_X = {k: v for k, v in lab_X.items() if v.notna().sum() >= 60}
 
@@ -132,8 +151,8 @@ def main(refresh: bool = True) -> dict:
                 for c in ["pulled_at_utc", "first_obs", "last_obs", "rows", "url"]}
 
     series_meta = []
-    for k, s in list(specs.items()) + [(CASH_SERIES.fred_id, CASH_SERIES)]:
-        raw = raws.get(k, cash_raw if k == CASH_SERIES.fred_id else None)
+    for k, s in list(specs.items()) + [(CASH_SERIES.fred_id, CASH_SERIES), (GS1_SERIES.fred_id, GS1_SERIES)]:
+        raw = raws.get(k, {CASH_SERIES.fred_id: cash_raw, GS1_SERIES.fred_id: gs1_raw}.get(k))
         series_meta.append({
             "id": k, "name": s.name, "agency": s.agency, "agency_url": s.agency_url,
             "source": s.source_name, "page_url": s.fred_url, "csv_url": s.csv_url, "frequency": s.frequency,
@@ -141,12 +160,14 @@ def main(refresh: bool = True) -> dict:
             "pub_lag_months": s.pub_lag_months, "plain": s.plain_english, "hint": s.sign_hint,
             "raw_file": f"raw/{k}.csv", "latest_raw_value": float(raw.iloc[-1]),
             "latest_raw_date": raw.index[-1].strftime("%Y-%m-%d"),
-            "is_input": k != CASH_SERIES.fred_id, **pulled(k)})
+            "is_input": k not in (CASH_SERIES.fred_id, GS1_SERIES.fred_id), **pulled(k)})
 
     tdir = SITE / "t"
     shutil.rmtree(tdir, ignore_errors=True)
     tdir.mkdir(parents=True)
     targets = []
+    # pass 1: prices for every ticker, then betas vs SPY (group median where history is short)
+    loaded = {}
     for sym, (group, label) in cfg["targets"].items():
         try:
             px_raw = data.fetch_prices(sym, refresh=refresh and sym not in fresh)
@@ -154,35 +175,58 @@ def main(refresh: bool = True) -> dict:
             px_m = _round6(px_full[px_full.index >= start])
             if len(px_m) < 24:
                 raise ValueError("less than 2 years of monthly prices")
+            loaded[sym] = (px_raw, px_full, px_m)
         except Exception as e:
             errors.append(f"{sym}: {e}")
             print("FAILED", sym, e, flush=True)
+    mkt = loaded["SPY"][1]
+    own_beta = {sym: rolling_beta(v[1], mkt) for sym, v in loaded.items()}
+    betas, beta_src = fill_with_group(own_beta, {s: cfg["targets"][s][0] for s in loaded}, months)
+    betas = {k: _round6(v) for k, v in betas.items()}
+
+    for sym, (group, label) in cfg["targets"].items():
+        if sym not in loaded:
             continue
+        px_raw, px_full, px_m = loaded[sym]
+        beta = betas[sym]
         stats = {}
         pfeat = {k: _round6(v) for k, v in price_features(px_m.reindex(months)).items()}
         pfeat["PXREL"] = _round6(price_vs_history(px_full).reindex(months))
         cands = {**lab_X, **pfeat}
         for h in cfg["horizons"]:
             y = forward_returns(px_m, h)
-            ct = correlation_table(X, y, h)
+            anc = anchor_series(rf[h], erp, beta, h)          # required return per month (layer 1)
+            ye = y - anc.reindex(y.index)                     # what the economy has to explain
+            ct = correlation_table(X, ye, h)
             keep = [r["series"] for _, r in ct.iterrows() if r["p_value"] < select_p] if len(ct) else []
             keep = [c for c in X.columns if c in keep]
-            bt_all = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"])
-            bt_sel = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p)
+            bt_all = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"], anchor=anc)
+            bt_sel = walk_forward(X, px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p, anchor=anc)
+            f_all = fit_weights(X, y, h, cfg["ridge_alpha"], anchor=anc)
+            f_sel = fit_weights(X, y, h, cfg["ridge_alpha"], use=keep, anchor=anc)
+            a_now, b_now = _last(anc), _last(beta)
+            blends = {}
+            for nm, f in [("blend", f_sel), ("blend_all", f_all)]:
+                # use the numbers exactly as stored in the JSON (rounded), as the browser does
+                exp = make_forecast(X, round(float(f.intercept), 6), _round6(f.weights), 1.0, a_now).expected_pct
+                blends[nm] = {"expected": exp, "edge": exp - a_now,
+                              "call": call_for(exp - a_now, h, call_cfg["over"], call_cfg["under"]), "size": None}
             stats[str(h)] = {
                 "corr": ct.drop(columns=["from", "to"]).to_dict(orient="records") if len(ct) else [],
                 "selected": keep,
-                "fit": _fit_json(fit_weights(X, y, h, cfg["ridge_alpha"])),
-                "fit_sel": _fit_json(fit_weights(X, y, h, cfg["ridge_alpha"], use=keep)),
+                "fit": _fit_json(f_all),
+                "fit_sel": _fit_json(f_sel),
+                "anchor": {"rf": _last(rf[h]), "beta_raw": b_now, "beta_adj": blume(b_now), "erp": _last(erp), "value": a_now},
+                "past_avg": f_all.past_avg, **blends,
                 # Python's own backtest results; the page recomputes them live and tests check they match.
                 "check": _check_json(bt_all), "check_sel": _check_json(bt_sel),
                 "lab": {},
             }
             # Variable Lab: add each candidate on its own and compare on the same months.
             for cid, col in cands.items():
-                bt_c = walk_forward(X.assign(**{cid: col}), px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p)
+                bt_c = walk_forward(X.assign(**{cid: col}), px_m, cash_m, h, cfg["ridge_alpha"], select_p=select_p, anchor=anc)
                 cmp = lab_compare(bt_sel, bt_c, h)
-                r, pv = lab_link(col, y, h)
+                r, pv = lab_link(col, ye, h)
                 if cmp is None:
                     continue
                 a, b = cmp
@@ -197,13 +241,14 @@ def main(refresh: bool = True) -> dict:
         targets.append(meta)
         (tdir / f"{sym}.json").write_text(json.dumps(_clean(
             {**meta, "prices": _aligned(px_m, months), "pxrel": _aligned(pfeat["PXREL"], months), "gauge": _aligned(_round6(bumpiness(px_raw, months)), months),
+             "beta": _aligned(beta, months), "beta_src_now": str(beta_src[sym].dropna().iloc[-1]),
              "stats": stats}), separators=(",", ":")))
         print("ok", sym, flush=True)
 
     raw_dir = SITE / "raw"
     shutil.rmtree(raw_dir, ignore_errors=True)
     raw_dir.mkdir()
-    wanted = {f"{k}.csv" for k in list(specs) + list(lab_raws) + [CASH_SERIES.fred_id]} | {f"PX_{t['symbol']}.csv" for t in targets}
+    wanted = {f"{k}.csv" for k in list(specs) + list(lab_raws) + [CASH_SERIES.fred_id, GS1_SERIES.fred_id, "ERP_MONTHLY", "ERP_ANNUAL"]} | {f"PX_{t['symbol']}.csv" for t in targets}
     for f in data.CACHE_DIR.glob("*.csv"):
         if f.name in wanted:
             shutil.copy(f, raw_dir / f.name)
@@ -217,6 +262,13 @@ def main(refresh: bool = True) -> dict:
         "inputs": list(X.columns),
         "X": {c: _aligned(X[c], months) for c in X.columns},
         "cash_rate": _aligned(cash_m.reindex(months).ffill(), months),
+        # layer 1 (required return): risk-free rate per horizon and equity risk premium, annual %
+        "rf": {str(h): _aligned(rf[h], months) for h in cfg["horizons"]},
+        "erp": _aligned(erp, months), "call": call_cfg,
+        "erp_source": {"kind": erp_kind, "page_url": data.ERP_PAGE_URL, "monthly_url": data.ERP_MONTHLY_URL,
+                       "annual_url": data.ERP_ANNUAL_URL, "last_value": _last(erp),
+                       "last_date": (erp_monthly.dropna().index.max().strftime("%Y-%m-%d") if erp_monthly is not None and len(erp_monthly) else None),
+                       "raw_files": ["raw/ERP_MONTHLY.csv", "raw/ERP_ANNUAL.csv"], **pulled("ERP_MONTHLY")},
         "series": series_meta, "targets": targets, "groups": GROUPS,
         "glossary": HELP, "errors": errors,
         "themes": [[n, d, [c for c in ids if c in X.columns]] for n, d, ids in THEMES],

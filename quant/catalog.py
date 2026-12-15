@@ -108,6 +108,10 @@ WEATHER_SERIES: dict[str, Series] = {
 CASH_SERIES = Series("TB3MS", "3-month T-bill rate", "Board of Governors of the Federal Reserve",
                      "https://www.federalreserve.gov/releases/h15/", "level", 0,
                      "What you earn holding cash in short-term Treasury bills.")
+# 1-year Treasury yield: the risk-free rate for 12-month horizons in the required return (anchor).
+GS1_SERIES = Series("GS1", "1-year Treasury yield", "Board of Governors of the Federal Reserve",
+                    "https://www.federalreserve.gov/releases/h15/", "level", 0,
+                    "What a 1-year U.S. Treasury pays, per year. The safe return for a one-year hold.")
 
 TARGET_PRESETS: dict[str, str] = {
     "SPY": "S&P 500 (large U.S. companies)",

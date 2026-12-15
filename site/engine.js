@@ -104,12 +104,14 @@
   // Walk-forward backtest; same rules as quant/models.py::walk_forward.
   // selectT: if set, each month keeps only inputs whose link passes |t| > selectT on past data
   // (data.json's select_t is the cutoff for p < select_p).
-  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null, selectT = null) {
+  // anchor: required return per month (anchorSeries); when given, weights are learned on
+  // return - anchor with no free intercept, and each prediction = anchor + the economy's push.
+  function walkForward(Xcols, px, cashRate, h, alpha, minTrain = 60, manual = null, selectT = null, anchor = null) {
     const y = fwd(px, h), r1 = fwd(px, 1);
     const Z = Xcols.map((c) => expandingZ(c));
     const cash = ffill(cashRate, Infinity).map((v) => (ok(v) ? v / 12 : null));
     const dates = [];
-    for (let t = 0; t < px.length; t++) if (ok(px[t]) && Z.every((c) => ok(c[t]))) dates.push(t);
+    for (let t = 0; t < px.length; t++) if (ok(px[t]) && Z.every((c) => ok(c[t])) && (!anchor || ok(anchor[t]))) dates.push(t);
     const rows = [];
     for (let i = 0; i < dates.length; i++) {
       const t = dates[i];
@@ -118,7 +120,7 @@
       if (!manual) {
         const known = dates.slice(0, Math.max(i - h + 1, 0)).filter((s) => ok(y[s]));
         if (known.length < minTrain) continue;
-        const ytr = known.map((s) => y[s]);
+        const ytr = known.map((s) => (anchor ? y[s] - anchor[s] : y[s]));
         if (selectT !== null) {
           const t = hacT(Z.map((c) => known.map((s) => c[s])), ytr, Math.max(h, 1));
           used = used.filter((j) => Math.abs(t[j]) > selectT);
@@ -127,13 +129,13 @@
         if (used.length) {
           const f = ridge(known.map((s) => used.map((j) => Z[j][s])), ytr, alpha);
           used.forEach((j, q) => (beta[j] = f.beta[q]));
-          fit = { b0: f.b0, beta };
-        } else fit = { b0: mean(ytr), beta };
+          fit = { b0: anchor ? f.b0 - mean(ytr) : f.b0, beta };
+        } else fit = { b0: anchor ? 0 : mean(ytr), beta };
       } else {
         if (i < minTrain) continue;
         fit = { b0: manual.b0, beta: manual.beta };
       }
-      const pred = fit.b0 + Z.reduce((s, c, j) => s + c[t] * fit.beta[j], 0);
+      const pred = (anchor ? anchor[t] : 0) + fit.b0 + Z.reduce((s, c, j) => s + c[t] * fit.beta[j], 0);
       const hurdle = ok(cash[t]) ? cash[t] * h : NaN;
       const pos = pred > hurdle ? 1 : 0, c1 = ok(cash[t]) ? cash[t] : 0;
       rows.push({ t, pred, actual: y[t], pos, asset: r1[t], cash: c1, strat: pos * r1[t] + (1 - pos) * c1, used });
@@ -185,11 +187,11 @@
     return z >= 0 ? (1 + e) / 2 : (1 - e) / 2;
   }
 
-  function forecast(Xcols, b0, beta, errSd) {
+  function forecast(Xcols, b0, beta, errSd, anchorNow = 0) {
     const Z = Xcols.map((c) => ffill(fullZ(c), 2));
     let t = Z[0].length - 1; while (t >= 0 && !Z.every((c) => ok(c[t]))) t--;
     const contrib = Z.map((c, j) => c[t] * beta[j]);
-    const exp = b0 + contrib.reduce((s, v) => s + v, 0), z80 = 1.2815515655446004;
+    const exp = anchorNow + b0 + contrib.reduce((s, v) => s + v, 0), z80 = 1.2815515655446004;
     const s = ok(errSd) && errSd > 0 ? errSd : NaN;
     return { t, exp, lo: exp - z80 * s, hi: exp + z80 * s, probUp: ok(s) ? 1 - normCdf(-exp / s) : NaN, contrib,
       z: Z.map((c) => c[t]) };
@@ -213,10 +215,11 @@
 
   // Full-history fit, like quant/models.py::fit_weights, used when Lab variables are switched on.
   // selectT: keep only inputs with |t| > selectT (null = keep all).
-  function fitFull(Xcols, y, h, alpha, selectT = null) {
+  // anchor: as in walkForward (target = return - anchor, intercept = -mean(z)·weights).
+  function fitFull(Xcols, y, h, alpha, selectT = null, anchor = null) {
     const Z = Xcols.map(fullZ), rows = [];
-    for (let t = 0; t < y.length; t++) if (ok(y[t]) && Z.every((c) => ok(c[t]))) rows.push(t);
-    const k = Z.length, ytr = rows.map((t) => y[t]);
+    for (let t = 0; t < y.length; t++) if (ok(y[t]) && Z.every((c) => ok(c[t])) && (!anchor || ok(anchor[t]))) rows.push(t);
+    const k = Z.length, ytr = rows.map((t) => (anchor ? y[t] - anchor[t] : y[t]));
     let used = Z.map((_, j) => j);
     if (selectT !== null && rows.length > 3) {
       const tt = hacT(Z.map((c) => rows.map((t) => c[t])), ytr, Math.max(h, 1));
@@ -227,8 +230,10 @@
       const f = ridge(rows.map((t) => used.map((j) => Z[j][t])), ytr, alpha);
       used.forEach((j, q) => (beta[j] = f.beta[q])); b0 = f.b0;
     }
+    if (anchor) b0 = used.length && rows.length > used.length + 2 ? b0 - mean(ytr) : 0;
     let ssr = 0, sst = 0;
-    for (const t of rows) { const p = b0 + Z.reduce((s, c, j) => s + c[t] * beta[j], 0), yy = y[t]; ssr += (yy - p) ** 2; sst += (yy - mean(ytr)) ** 2; }
+    const ym = anchor ? 0 : mean(ytr);
+    rows.forEach((t, i) => { const p = b0 + Z.reduce((s, c, j) => s + c[t] * beta[j], 0), yy = ytr[i]; ssr += (yy - p) ** 2; sst += (yy - ym) ** 2; });
     return { intercept: b0, weights: beta, used, months: rows.length, r_squared: sst ? 1 - ssr / sst : NaN,
       resid_sd: Math.sqrt(ssr / Math.max(rows.length - used.length - 1, 1)) };
   }
@@ -325,6 +330,22 @@
       fixed: { coverage: k(tally.inF), avgWidth: k(tally.wF), coverage50: k(tally.in50F), avgWidth50: k(tally.w50F) } };
   }
 
-  const api = { momentum, realVol, fitFull, compare, stressRange, Z50, band, tQuant, zFor, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
+  // ---------- Layer 1: required return (mirrors quant/anchor.py) ----------
+  // anchor = (rf_h + beta_adj * ERP) * h / 12, beta_adj = 0.67 * beta + 0.33 (Blume).
+  // rf (annual %, for this horizon), erp (annual %), beta (raw): arrays aligned to data.months.
+  const blume = (b) => 0.67 * b + (1 - 0.67);
+  function anchorSeries(rf, erp, beta, h) {
+    return rf.map((r, i) => (ok(r) && ok(erp[i]) && ok(beta[i]) ? (r + blume(beta[i]) * erp[i]) * h / 12 : null));
+  }
+  const lastOk = (a) => { for (let i = a.length - 1; i >= 0; i--) if (ok(a[i])) return a[i]; return NaN; };
+  // Overweight / Market weight / Underweight; thresholds (12-month points) scaled by h/12.
+  function callFor(edge, h, over = 2, under = -2) {
+    if (!ok(edge)) return "n/a";
+    if (edge >= over * h / 12) return "Overweight";
+    if (edge <= under * h / 12) return "Underweight";
+    return "Market weight";
+  }
+
+  const api = { anchorSeries, blume, callFor, lastOk, momentum, realVol, fitFull, compare, stressRange, Z50, band, tQuant, zFor, fwd, expandingZ, fullZ, ffill, ridge, hacT, walkForward, corr, lagCorr, rollingCorr, forecast, perf, ok, normCdf };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

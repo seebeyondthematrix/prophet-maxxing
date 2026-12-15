@@ -75,9 +75,9 @@ Four tabs: the strategy first, then one ticker's forecast, then what drives it, 
 | **Strategy** · Today's bucket | The long-only bucket to buy today (top 5, 10 or 20 tickers), for holds of 3 months to 5 years, chosen by the self-tuning strategy, with its tested record. Funds-only (fairer) or all tickers. |
 | Strategy · Would it have worked? | $1 invested: the strategy vs SPY, "past winners only" (no economic data) and all tickers equally. |
 | Strategy · How it improves itself | Which of its 6 settings it used each month, chosen from its own past-3-year results. Panel: every setting's record and today's bucket. |
-| **Forecast** · Today's forecast | The best guess, middle-half and 8-in-10 ranges, and chance of a gain, up front. |
+| **Forecast** · Today's forecast | The edge vs the required return and the call (Overweight / Market weight / Underweight), the best guess, middle-half and 8-in-10 ranges, and chance of a gain, up front. Panel: how the required return is worked out, with sources. |
 | Forecast · Where the price could go | The price chart with the forecast cone. |
-| Forecast · Every ticker, compared | Every ticker's best guess vs the market (SPY), each from its own model. Panels: full sortable table; a ticker × input grid. |
+| Forecast · Every ticker, compared | Every ticker ranked by edge (best guess minus its required return), each from its own model. Panels: full sortable table; a ticker × input grid. |
 | **Signals** · What goes in | The 37 inputs and how unusual each is today (z-scores). Panels: all inputs by theme; each input's history. |
 | Signals · Price vs its own history | How far the ticker trades above or below its own 5-year average, and how its next returns differed across five groups. |
 | Signals · Signal or luck? | Correlations and the luck test (p-values). Panel: lead/lag map and rolling stability. |
@@ -137,6 +137,7 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `build.py`: pulls data, computes stats, writes `site/data.json`, one `site/t/<TICKER>.json` per ticker, `site/lab.json` (Lab candidates) and `site/raw/*.csv`
 - `scripts/add_tickers.py`: adds tickers to `config.json` (used by the workflow's "Tickers to add" box)
 - `quant/`: data download (FRED, NOAA, Yahoo) and pull log, transforms, statistics, plain-English glossary
+- `quant/anchor.py`: layer 1 of the five-layer model, the required return: (Treasury yield for the horizon + Blume-adjusted 60-month beta vs SPY × Damodaran's implied equity risk premium) × h/12, every ingredient point-in-time. The forecast is the required return plus the economy's push; edge = forecast − required return
 - `quant/lab.py`: scoring for Variable Lab candidates
 - `site/scene/Burst.js`: the explosion of light when the page reaches Sources
 - `scripts/board.js`: builds `site/board.json`, every ticker's forecast, using `site/engine.js` (run in CI after `build.py`)

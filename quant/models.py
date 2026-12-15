@@ -93,6 +93,7 @@ class Fit:
     r_squared: float
     months: int
     resid_sd: float
+    past_avg: float = float("nan")   # the ticker's own average return over the fit months (reference only)
 
 
 def _ridge(Z: np.ndarray, y: np.ndarray, alpha: float) -> tuple[float, np.ndarray]:
@@ -105,10 +106,16 @@ def _ridge(Z: np.ndarray, y: np.ndarray, alpha: float) -> tuple[float, np.ndarra
 
 
 def fit_weights(X: pd.DataFrame, y: pd.Series, horizon: int, alpha: float = 0.1,
-                use: list[str] | None = None) -> Fit:
-    """Ridge fit on standardized inputs. With `use`, only those inputs get a weight (others are 0)."""
+                use: list[str] | None = None, anchor: pd.Series | None = None) -> Fit:
+    """Ridge fit on standardized inputs. With `use`, only those inputs get a weight (others are 0).
+
+    With `anchor` (the required return), the target is return - anchor and there is no free
+    intercept: forecast = anchor + intercept + sum(weight * z), where intercept = -mean(z)*weights
+    (so "everything at its usual level" means forecast = anchor). The ticker's own past average
+    then plays no part; `past_avg` keeps it for reference."""
     Z = full_zscore(X)
-    d = pd.concat([Z, y.rename("_y")], axis=1).dropna()
+    yy = y if anchor is None else (y - anchor.reindex(y.index))
+    d = pd.concat([Z, yy.rename("_y"), y.rename("_raw")], axis=1).dropna()
     Zm, yv = d[X.columns].values, d["_y"].values
     cols = [i for i, c in enumerate(X.columns) if use is None or c in use]
     beta = np.zeros(len(X.columns))
@@ -116,13 +123,15 @@ def fit_weights(X: pd.DataFrame, y: pd.Series, horizon: int, alpha: float = 0.1,
         b0, beta[cols] = _ridge(Zm[:, cols], yv, alpha)
     else:  # nothing passed the test: fall back to the average return
         b0 = float(yv.mean())
+    if anchor is not None:
+        b0 = b0 - float(yv.mean())   # = -mean(z)·beta; 0 when nothing passed
     pred = b0 + Zm @ beta
     ss_res = float(((yv - pred) ** 2).sum())
-    ss_tot = float(((yv - yv.mean()) ** 2).sum())
+    ss_tot = float(((yv - (yv.mean() if anchor is None else 0)) ** 2).sum())
     ols = sm.OLS(yv, sm.add_constant(Zm)).fit(cov_type="HAC", cov_kwds={"maxlags": max(horizon, 1)})
     return Fit(b0, pd.Series(beta, index=X.columns), pd.Series(ols.tvalues[1:], index=X.columns),
                1 - ss_res / ss_tot if ss_tot else float("nan"), len(d),
-               float(np.sqrt(ss_res / max(len(d) - len(cols) - 1, 1))))
+               float(np.sqrt(ss_res / max(len(d) - len(cols) - 1, 1))), float(d["_raw"].mean()))
 
 
 # ---------- backtest ----------
@@ -137,19 +146,25 @@ class Backtest:
 def walk_forward(X: pd.DataFrame, px_m: pd.Series, cash_rate_m: pd.Series | None, horizon: int,
                  alpha: float = 0.1, min_train: int = 60,
                  manual: tuple[float, pd.Series] | None = None,
-                 select_p: float | None = None) -> Backtest:
+                 select_p: float | None = None, anchor: pd.Series | None = None) -> Backtest:
     """Each month, fit only on history whose outcome is already known, then decide.
 
     Position: fully invested when the predicted return beats cash over the
     horizon, otherwise in T-bills. P&L is booked monthly. With `select_p`, each
     month keeps only the inputs whose link passed p < select_p on that month's
-    training data. Mirrored in site/engine.js (tests/check_engine.js checks it).
+    training data. With `anchor` (required return per month, known at that month), the
+    weights are learned on return - anchor with no free intercept, and each prediction is
+    anchor + the economy's push (see fit_weights). Mirrored in site/engine.js
+    (tests/check_engine.js checks it).
     """
     y = forward_returns(px_m, horizon)
     r1 = forward_returns(px_m, 1)
     Zx = expanding_zscore(X)
     cash = (cash_rate_m.reindex(px_m.index).ffill() / 12) if cash_rate_m is not None else pd.Series(0.0, index=px_m.index)
     dates = Zx.dropna().index.intersection(px_m.index)
+    if anchor is not None:
+        dates = dates[anchor.reindex(dates).notna().values]
+    av = anchor.reindex(dates).values if anchor is not None else np.zeros(len(dates))
     Zv = Zx.loc[dates, X.columns].values
     yv = y.reindex(dates).values
     r1v = r1.reindex(dates).values
@@ -165,20 +180,22 @@ def walk_forward(X: pd.DataFrame, px_m: pd.Series, cash_rate_m: pd.Series | None
             known = known[~np.isnan(yv[known])]
             if len(known) < min_train:
                 continue
-            Ztr, ytr = Zv[known], yv[known]
+            Ztr, ytr = Zv[known], yv[known] - av[known]
             if select_p is not None:
                 tcrit = critical_t(select_p)
                 used = [int(j) for j in np.flatnonzero(np.abs(hac_slope_t(Ztr, ytr, max(horizon, 1))) > tcrit)]
             beta = np.zeros(k)
             if used:
                 b0, beta[used] = _ridge(Ztr[:, used], ytr, alpha)
+                if anchor is not None:
+                    b0 = b0 - float(ytr.mean())
             else:
-                b0 = float(ytr.mean())
+                b0 = 0.0 if anchor is not None else float(ytr.mean())
         else:
             if i < min_train:
                 continue
             b0, beta = manual[0], manual[1].reindex(X.columns).fillna(0).values
-        pred = b0 + float(Zv[i] @ beta)
+        pred = float(av[i]) + b0 + float(Zv[i] @ beta)
         hurdle = float(cv[i]) * horizon
         pos = 1.0 if pred > hurdle else 0.0
         rows.append({"date": t, "predicted_%": pred, "actual_%": yv[i], "position": pos,
@@ -227,11 +244,12 @@ class Forecast:
     contributions: pd.Series
 
 
-def make_forecast(X: pd.DataFrame, intercept: float, weights: pd.Series, error_sd: float) -> Forecast:
+def make_forecast(X: pd.DataFrame, intercept: float, weights: pd.Series, error_sd: float,
+                  anchor_now: float = 0.0) -> Forecast:
     Z = full_zscore(X).ffill(limit=2).dropna()
     last = Z.iloc[-1]
     contrib = last * weights.reindex(last.index).fillna(0)
-    exp = intercept + float(contrib.sum())
+    exp = anchor_now + intercept + float(contrib.sum())
     sd = error_sd if np.isfinite(error_sd) and error_sd > 0 else float("nan")
     z80 = norm.ppf(0.9)
     return Forecast(Z.index[-1], exp, exp - z80 * sd, exp + z80 * sd,
