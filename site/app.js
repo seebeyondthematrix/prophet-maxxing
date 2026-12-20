@@ -1336,6 +1336,242 @@ function onProgress(p) {
   }
 }
 
+// ---------- Macro tab: the regime, Treasury yield decomposition, curves, stress, regime history ----------
+// Data: site/macro.json (build_macro.py). Every number shown is recomputable from what's on the page.
+let MAC = null, macPromise = null;
+const MACRO_PAGES = ["mregime", "mdecomp", "mtp", "mcurve", "mstress", "mhistory"];
+Object.assign(S, { mten: store.get("mten", "10Y"), mwin: store.get("mwin", 250), mstress: store.get("mstress", "VIXCLS"), mgroup: store.get("mgroup", "quadrant") });
+const MC = { short: "#E8963A", tp: "#4DA3FF", own: "#8A93A3", beta: "#4DA3FF", straight: "#EAF0F8", pca: "#A98BFF" };
+// regime colors: green-ish good for stocks, amber caution, red bad, blue/grey neutral
+const RCOL = { Goldilocks: "#2FD08A", Reflation: "#E8B23A", Stagflation: "#F05A5A", Deflation: "#4DA3FF",
+  "Risk-on": "#2FD08A", Neutral: "#7C879A", "Risk-off": "#F05A5A", Easing: "#2FD08A", Tightening: "#F05A5A",
+  "Bull steepener": "#2FD08A", "Bear steepener": "#F05A5A", "Bull flattener": "#4DA3FF", "Bear flattener": "#E8963A", "No clear shape change": "#7C879A" };
+const bp = (v, d = 1) => sgn(v, d, "bp");
+function loadMacro() {
+  macPromise = macPromise || fetch("macro.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { MAC = j || {}; }).catch(() => { MAC = {}; });
+  return macPromise;
+}
+function rerenderMacro() {
+  for (const id of MACRO_PAGES) { PAGE[id](); pendingDraw.add(id); }
+  PR.layout();
+  drawNear();
+}
+function macroPage(id, need) {
+  if (!MAC) {
+    page(id, `<p class="step">Macro</p><h2 class="title" id="h-${id}">Loading the macro data…</h2>`);
+    draws[id] = null;
+    loadMacro().then(rerenderMacro);
+    return false;
+  }
+  if (!MAC[need]) {
+    page(id, `<p class="step">Macro</p><h2 class="title" id="h-${id}">Not built yet</h2><p class="empty">Run <code>python build_macro.py</code> (the daily update runs it after build.py).${MAC.errors?.length ? ` Errors: ${esc(MAC.errors.join("; "))}` : ""}</p>`);
+    draws[id] = null;
+    return false;
+  }
+  return true;
+}
+const chip = (label) => `<span class="rchip" style="--c:${RCOL[label] || "#7C879A"}">${esc(label || "—")}</span>`;
+const seg = (cls, items, on) => `<div class="seg small ${cls}" role="group">${items.map(([k, l]) => `<button data-v="${esc(k)}" class="${String(k) === String(on) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+const lastIdx = (a) => { for (let i = a.length - 1; i >= 0; i--) if (a[i] !== null && a[i] !== undefined) return i; return -1; };
+// how many months in a row the latest label has held
+function streak(labels) {
+  const i = lastIdx(labels); if (i < 0) return { label: null, n: 0, since: null };
+  let j = i; while (j > 0 && labels[j - 1] === labels[i]) j--;
+  return { label: labels[i], n: i - j + 1, since: MAC.regime.months[j] };
+}
+// the four reads, in one place
+function reads() {
+  const r = MAC.regime, i = r.months.length - 1;
+  return [
+    { k: "quadrant", name: "Growth × inflation", labels: r.quadrant,
+      detail: `Growth ${r.growth.dir[i] >= 0 ? "picking up" : "slowing"} (${sgn(r.growth.dir[i], 2, "")}), inflation ${r.inflation.dir[i] >= 0 ? "picking up" : "cooling"} (${sgn(r.inflation.dir[i], 2, "")}).`,
+      note: r.quad_text[r.quadrant[i]] || "" },
+    { k: "risk", name: "Risk appetite", labels: r.risk.label,
+      detail: `Stress score ${sgn(r.risk.score[i], 2, "")} (risk-off above +${r.rules.risk_cut}, risk-on below −${r.rules.risk_cut}).`, note: "VIX, credit spreads, financial conditions" },
+    { k: "curve", name: "Yield curve", labels: r.curve.label,
+      detail: `2s10s ${bp(r.curve.slope_chg[i], 0)} over 3 months, average of 2Y and 10Y ${bp(r.curve.level_chg[i], 0)}.`, note: "bull = yields falling, bear = rising" },
+    { k: "fed", name: "Fed and liquidity", labels: r.fed.label,
+      detail: `Tightness score ${sgn(r.fed.score[i], 2, "")} (tightening above +${r.rules.fed_cut}, easing below −${r.rules.fed_cut}).`, note: "rate moves, expected moves, Fed balance sheet" },
+  ];
+}
+const strip = (labels, n = 24) => `<div class="rstrip" aria-hidden="true">${labels.slice(-n).map((l, j, a) =>
+  `<i style="--c:${RCOL[l] || "#2a3242"}" title="${esc(MAC.regime.months[MAC.regime.months.length - a.length + j])}: ${esc(l || "—")}"></i>`).join("")}</div>`;
+
+PAGE.mregime = () => {
+  if (!macroPage("mregime", "regime")) return;
+  const r = MAC.regime, rd = reads(), q = streak(r.quadrant);
+  page("mregime", `<p class="step">Macro · Today's regime</p>
+    <h1 class="hero-t" id="h-mregime">${esc(q.label || "—")}<span class="hsub"> · ${esc(monthLabel(r.months.at(-1)))}</span></h1>
+    <p class="lede">Four separate reads of the economy and markets, each built only from data that was public at the time. This is what will be fed to the price model, so every input is shown: open <b>Check the math</b> to verify it.</p>
+    <div class="rcards">${rd.map((x) => { const s = streak(x.labels);
+      return `<div class="rcard"><span class="l">${esc(x.name)}</span>${chip(s.label)}
+        <p class="small">${x.detail}</p><p class="note">${esc(x.note)} · ${s.n > 1 ? `${s.n} months, since ${esc(monthLabel(s.since))}` : "new this month"}</p>${strip(x.labels)}</div>`; }).join("")}</div>
+    <div class="row">${more("regime", "Check the math")} <span class="small">Last 24 months shown as colored blocks, oldest on the left. Built ${esc(etTime(MAC.built_at_utc))}.</span></div>`);
+  draws.mregime = null;
+};
+
+DRAWER.regime = () => {
+  const r = MAC.regime, i = r.months.length - 1;
+  const tbl = (title, part, score, signs, extra = "") => `<h3>${title}</h3>
+    <table><thead><tr><th>Input</th><th>Value now</th><th>z-score</th><th>Counts as</th></tr></thead><tbody>
+    ${Object.keys(part.z).map((k) => { const c = part.z[k][i], sg = r.signs?.[k] ?? 1, z = E.ok(c) ? c * sg : c;
+      return `<tr><td>${esc(r.names[k] || k)}${r.lags[k] ? ` <span class="small">(${plural(r.lags[k], "month")} delay)</span>` : ""}</td><td>${fmt(part.raw[k][i], 2)}</td><td>${fmt(z, 2)}${sg < 0 ? ` <span class="small">flipped</span>` : ""}</td><td class="${cls(c)}">${E.ok(c) ? sgn(c, 2, "") : "missing"}</td></tr>`; }).join("")}
+    <tr><td><b>Average = score</b></td><td></td><td></td><td class="${cls(score[i])}"><b>${sgn(score[i], 2, "")}</b></td></tr></tbody></table>${extra}`;
+  const g = r.growth, f = r.inflation;
+  return { title: "How the regime is worked out", html: `
+    <p>Every input is turned into a <b>z-score</b>: how many standard deviations it sits from its own average, using only months up to that point (no hindsight; at least ${r.rules.min_z_months} months of history; capped at ±${r.rules.z_cap}). Inputs where a higher number is bad news for that read are flipped. A score is the average of whatever inputs exist that month (at least two).</p>
+    <p>Each input is the latest value <b>published</b> by the end of the month (monthly reports wait for their release; daily and weekly numbers are averaged over the month).</p>
+    ${tbl("1 · Growth", g, g.score, null, `<p class="small">Direction = change in the 3-month average of the score over the last 3 months: <b>${sgn(g.dir[i], 3, "")}</b> → ${g.dir[i] >= 0 ? "picking up" : "slowing"}.</p>`)}
+    ${tbl("2 · Inflation", f, f.score, null, `<p class="small">Direction (same method): <b>${sgn(f.dir[i], 3, "")}</b> → ${f.dir[i] >= 0 ? "picking up" : "cooling"}. Quadrant: growth up + inflation down = Goldilocks, both up = Reflation, growth down + inflation up = Stagflation, both down = Deflation. Now: <b>${esc(r.quadrant[i])}</b>.</p>`)}
+    ${tbl("3 · Risk appetite", r.risk, r.risk.score, null, `<p class="small">Above +${r.rules.risk_cut} = Risk-off, below −${r.rules.risk_cut} = Risk-on, otherwise Neutral. Now: <b>${esc(r.risk.label[i])}</b>.</p>`)}
+    <h3>4 · Yield curve</h3>
+    <table><tbody><tr><td>2-year yield (month average)</td><td>${fmt(r.curve.y2[i], 2)}%</td></tr><tr><td>10-year yield (month average)</td><td>${fmt(r.curve.y10[i], 2)}%</td></tr>
+    <tr><td>Change in 10Y minus 2Y over 3 months</td><td class="${cls(r.curve.slope_chg[i])}">${bp(r.curve.slope_chg[i])}</td></tr>
+    <tr><td>Change in the average of 2Y and 10Y over 3 months</td><td class="${cls(r.curve.level_chg[i])}">${bp(r.curve.level_chg[i])}</td></tr></tbody></table>
+    <p class="small">Slope change beyond ±${r.rules.curve_cut_bp}bp = steepener (up) or flattener (down); otherwise no clear shape change. Bull = average yield fell, Bear = it rose. Now: <b>${esc(r.curve.label[i])}</b>.</p>
+    ${tbl("5 · Fed and liquidity", r.fed, r.fed.score, null, `<p class="small">Net liquidity = Fed balance sheet − reverse repo − Treasury's cash account, vs a year ago, flipped (shrinking liquidity counts as tighter). Above +${r.rules.fed_cut} = Tightening, below −${r.rules.fed_cut} = Easing. Now: <b>${esc(r.fed.label[i])}</b>.</p>`)}
+    <p class="small">Code: <code>quant/macro.py</code> (regimes). Built ${esc(etTime(MAC.built_at_utc))}.</p>` };
+};
+
+// ---- yield decomposition (computed here from daily contributions, so any window adds up exactly)
+function decompCalc(ten, W) {
+  const d = MAC.decomp, t = d.tenors[ten], ref = t.ref, Y = d.yields[ten], R = d.yields[ref], n = Y.length;
+  const cum = (a) => { const c = new Float64Array(n); let s = 0; for (let i = 0; i < n; i++) { s += a[i]; c[i] = s; } return c; };
+  const cb = cum(t.beta), c1 = cum(t.short), c2 = cum(t.tp);
+  const win = (c, i) => c[i] - c[i - W];
+  const x = [], tot = [], sStr = [], tpStr = [], tpBeta = [], p1 = [], p2 = [], own = [];
+  for (let i = W; i < n; i++) {
+    const T = (Y[i] - Y[i - W]) * 100, sr = (R[i] - R[i - W]) * 100, a = win(c1, i), b = win(c2, i);
+    const r2 = (v) => Math.round(v * 100) / 100;
+    x.push(d.dates[i]); tot.push(r2(T)); sStr.push(r2(sr)); tpStr.push(r2(T - sr)); tpBeta.push(r2(T - win(cb, i))); p1.push(r2(a)); p2.push(r2(b)); own.push(r2(T - a - b));
+  }
+  return { x, tot, sStr, tpStr, tpBeta, p1, p2, own, ref, y: Y, dates: d.dates, beta: t.beta_now, b1: t.b_short_now, b2: t.b_tp_now, k: t.k_now };
+}
+const bp2 = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "bp";
+const tenSeg = () => seg("mtenSeg", Object.keys(MAC.decomp.tenors).map((k) => [k, k]), S.mten);
+const winSeg = () => seg("mwinSeg", [[60, "60 days"], [125, "125 days"], [250, "250 days"]], S.mwin);
+const legend = (items) => `<p class="mleg">${items.map(([c, t, v, dash]) => `<span><i style="--c:${c}" class="${dash || ""}"></i>${t} <b>${v}</b></span>`).join("")}</p>`;
+// stacked area that handles positive and negative pieces (positives stack up, negatives stack down)
+function stackTraces(x, parts) {
+  const out = [];
+  for (const sign of [1, -1]) for (const [name, ys, color] of parts)
+    out.push({ x, y: ys.map((v) => (sign > 0 ? Math.max(v, 0) : Math.min(v, 0))), name, type: "scatter", mode: "lines", line: { width: 0, color },
+      fillcolor: color + "D0", stackgroup: sign > 0 ? "pos" : "neg", hoverinfo: "skip", showlegend: false });
+  return out;
+}
+
+PAGE.mdecomp = () => {
+  if (!macroPage("mdecomp", "decomp")) return;
+  const c = decompCalc(S.mten, S.mwin), k = c.x.length - 1;
+  page("mdecomp", `<p class="step">Macro · What moved the ${esc(S.mten)} yield</p>
+    <h2 class="title" id="h-mdecomp">${esc(S.mten)} Treasury: ${fmt(c.y.at(-1), 2)}%, ${bp(c.tot[k], 1)} in ${S.mwin} days</h2>
+    <div class="row">${tenSeg()} ${winSeg()}</div>
+    <div class="fig short" id="mYld"></div>
+    ${legend([["#EAF0F8", `${S.mwin}-day change`, bp(c.tot[k])], [MC.short, "Short end piece", bp(c.p1[k])], [MC.tp, "Term premia piece", bp(c.p2[k])], [MC.own, "Tenor's own", bp(c.own[k])]])}
+    <div class="fig" id="mDec"></div>
+    <p class="small">Bars: two factors from daily moves, estimated on the ${MAC.decomp.factor_days} days before each day. The short end piece follows the ${esc(c.ref)} (the policy-rate outlook); the term premia piece follows the ${esc(MAC.decomp.long)}'s move beyond what the ${esc(c.ref)} explains (the long end on its own); the rest is the ${esc(S.mten)}'s own. Last data ${esc(c.x[k])}.</p>`);
+  draws.mdecomp = () => {
+    plot("mYld", [{ x: c.dates, y: c.y, mode: "lines", line: { color: "#EAF0F8", width: 1.4 }, hovertemplate: "%{x|%b %d, %Y}: %{y:.2f}%<extra></extra>" }],
+      { yaxis: { ticksuffix: "%" }, margin: { t: 4, r: 12, b: 22, l: 52 } });
+    plot("mDec", [...stackTraces(c.x, [["Short end", c.p1, MC.short], ["Term premia", c.p2, MC.tp], ["Own", c.own, MC.own]]),
+      { x: c.x, y: c.tot, mode: "lines", line: { color: "#EAF0F8", width: 1.4 }, name: "Change",
+        customdata: c.x.map((_, i) => [bp2(c.tot[i]), bp2(c.p1[i]), bp2(c.p2[i]), bp2(c.own[i])]),
+        hovertemplate: "%{x|%b %d, %Y}<br>change %{customdata[0]}<br>short end %{customdata[1]} · term premia %{customdata[2]} · own %{customdata[3]}<extra></extra>" }],
+      { yaxis: { ticksuffix: "bp", zeroline: true }, hovermode: "x", margin: { t: 4, r: 12, b: 28, l: 60 } });
+  };
+};
+
+PAGE.mtp = () => {
+  if (!macroPage("mtp", "decomp")) return;
+  const c = decompCalc(S.mten, S.mwin), k = c.x.length - 1, D = MAC.decomp;
+  page("mtp", `<p class="step">Macro · Term premia, three ways</p>
+    <h2 class="title" id="h-mtp">Where the methods agree, and where they don't</h2>
+    <div class="row">${tenSeg()} ${winSeg()}</div>
+    ${legend([[MC.beta, `Beta to the ${esc(c.ref)}`, bp(c.tpBeta[k])], [MC.straight, `Straight minus the ${esc(c.ref)}`, bp(c.tpStr[k]), "dash"], [MC.pca, "PCA", bp(c.p2[k]), "dot"]])}
+    <div class="fig tall" id="mTp"></div>
+    <p class="small"><b>Straight:</b> ${esc(S.mten)} change minus the ${esc(c.ref)} change. <b>Beta:</b> minus β × the ${esc(c.ref)} change, β from the last ${MAC.decomp.est_days} days of daily moves (now ${fmt(c.beta, 2)}). <b>PCA:</b> the ${esc(S.mten)} regressed on two factors over the last ${D.factor_days} days, the ${esc(c.ref)} and the part of the ${esc(D.long)} the ${esc(c.ref)} doesn't explain; the term premia piece is the second factor's share (now ${fmt(c.b2, 2)} × (${esc(D.long)} − ${fmt(c.k, 2)} × ${esc(c.ref)})). This is principal components anchored on the ${esc(c.ref)}. When all three agree, the long end is really moving on its own; when they split, the answer depends on how much the ${esc(S.mten)} usually follows the short end.</p>`);
+  draws.mtp = () => {
+    const ln = (y, name, color, dash) => ({ x: c.x, y, name, mode: "lines", line: { color, width: 1.5, dash }, customdata: y.map(bp2), hovertemplate: `%{x|%b %d, %Y}: %{customdata}<extra>${esc(name)}</extra>` });
+    plot("mTp", [ln(c.tpStr, "Straight", MC.straight, "dash"), ln(c.tpBeta, "Beta", MC.beta), ln(c.p2, "PCA", MC.pca, "dot")],
+      { yaxis: { ticksuffix: "bp" }, hovermode: "x unified", margin: { t: 4, r: 12, b: 28, l: 60 } });
+  };
+};
+
+PAGE.mcurve = () => {
+  if (!macroPage("mcurve", "curves")) return;
+  const cv = MAC.curves, sp = cv.spreads.filter((s) => E.ok(s.now));
+  page("mcurve", `<p class="step">Macro · The curve today</p>
+    <h2 class="title" id="h-mcurve">Treasury curves vs 3 months and a year ago</h2>
+    <div class="mgrid"><div><p class="mh">Nominal yields</p><div class="fig short" id="mCurN"></div></div>
+      <div><p class="mh">Real yields (TIPS) and expected inflation</p><div class="fig short" id="mCurR"></div></div></div>
+    <table class="mtbl"><thead><tr><th>Spread</th><th>Now</th><th>1 month</th><th>1 year</th><th>Since 2000 ${tip("percentile") || ""}</th></tr></thead><tbody>
+    ${sp.map((s) => `<tr><td>${esc(s.label)}</td><td><b>${fmt(s.now, 0)}bp</b></td><td class="${cls(s.chg_1m)}">${bp(s.chg_1m, 0)}</td><td class="${cls(s.chg_1y)}">${bp(s.chg_1y, 0)}</td>
+      <td><span class="pbar"><i style="left:${fmt(s.pct, 0)}%"></i></span> ${fmt(s.pct, 0)}th pct</td></tr>`).join("")}</tbody></table>
+    <p class="small">Percentile: share of days since 2000 with a lower value. Curves as of ${esc(cv.nominal.as_of)}.</p>`);
+  draws.mcurve = () => {
+    const tr = (c, key, name, color, dash, w = 2) => ({ x: c.labels, y: c[key], name, mode: "lines+markers", line: { color, width: w, dash }, marker: { size: 5 }, hovertemplate: `%{x}: %{y:.2f}%<extra>${name}</extra>` });
+    const lay = { yaxis: { ticksuffix: "%" }, xaxis: { type: "category" }, showlegend: true, legend: { orientation: "h", x: 0, y: 1.18 }, margin: { t: 26, r: 8, b: 26, l: 46 } };
+    plot("mCurN", [tr(cv.nominal, "y1", "1 year ago", C.ink2, "dot", 1.4), tr(cv.nominal, "m3", "3 months ago", C.all, "dash", 1.4), tr(cv.nominal, "now", "Now", C.model)], lay);
+    const be = cv.breakeven;
+    plot("mCurR", [tr(cv.real, "y1", "Real, 1 year ago", C.ink2, "dot", 1.4), tr(cv.real, "now", "Real now", C.model),
+      { x: be.labels, y: be.now, name: "Expected inflation now", mode: "markers", marker: { size: 9, color: C.hold, symbol: "diamond" }, hovertemplate: "%{x} breakeven: %{y:.2f}%<extra></extra>" }], lay);
+  };
+};
+
+PAGE.mstress = () => {
+  if (!macroPage("mstress", "stress")) return;
+  const s = MAC.stress, ids = Object.keys(s.series).filter((k) => s.series[k].some(E.ok)), id = ids.includes(S.mstress) ? S.mstress : ids[0];
+  const lt = s.latest[id] || {};
+  const liq = id === "NET_LIQ";
+  page("mstress", `<p class="step">Macro · Stress and liquidity</p>
+    <h2 class="title" id="h-mstress">${esc(s.names[id])}: ${liq ? "$" + fmt(lt.value, 0) + "bn" : fmt(lt.value, 2)}</h2>
+    <div class="row">${seg("mstressSeg", ids.map((k) => [k, s.names[k].replace(/ \(.*\)$/, "")]), id)}</div>
+    <div class="stats">${ids.map((k) => { const v = s.latest[k] || {};
+      return `<div><span class="l">${esc(s.names[k].replace(/ \(.*\)$/, ""))}</span><span class="v">${k === "NET_LIQ" ? "$" + fmt((v.value || 0) / 1000, 2) + "T" : fmt(v.value, 2)} <small class="${cls(k === "NET_LIQ" ? -v.chg_13w : v.chg_13w)}">${E.ok(v.chg_13w) ? (v.chg_13w > 0 ? "▲" : "▼") + " 13 wk" : ""}</small></span></div>`; }).join("")}</div>
+    <div class="fig" id="mStr"></div>
+    <p class="small">Weekly (Friday) values since 2000. ${liq ? "Net liquidity = Fed balance sheet − reverse repo − Treasury cash account: money the Fed has put into markets." : `Today sits ${fmt(Math.abs(lt.z), 1)} standard deviations ${lt.z >= 0 ? "above" : "below"} its average since 2000.`} The risk read on the regime page averages VIX, the corporate spread and the two stress indexes.</p>`);
+  draws.mstress = () => plot("mStr", [{ x: s.dates, y: s.series[id], mode: "lines", line: { color: C.model, width: 1.4 }, connectgaps: false, hovertemplate: "%{x|%b %d, %Y}: %{y:.2f}<extra></extra>" }],
+    { margin: { t: 4, r: 12, b: 28, l: 56 } });
+};
+
+PAGE.mhistory = () => {
+  if (!macroPage("mhistory", "regime")) return;
+  const r = MAC.regime, rr = MAC.regime_returns, rows = rr?.groups?.[S.mgroup] || [], assets = Object.keys(rr?.assets || {});
+  const names = { quadrant: "Growth × inflation", risk: "Risk appetite", curve: "Yield curve", fed: "Fed and liquidity" };
+  page("mhistory", `<p class="step">Macro · Regime history</p>
+    <h2 class="title" id="h-mhistory">${esc(monthLabel(r.months[0]))} to now</h2>
+    <div class="fig short" id="mHist"></div>
+    <div class="row">${seg("mgroupSeg", Object.entries(names), S.mgroup)}</div>
+    <table class="mtbl"><thead><tr><th>${esc(names[S.mgroup])}</th><th>Months</th>${assets.map((a) => `<th>${esc(a)}</th>`).join("")}</tr></thead><tbody>
+    ${rows.map((w) => `<tr><td>${chip(w.label)}</td><td>${w.months}</td>${assets.map((a) => { const v = w[a];
+      return `<td class="${cls(v?.avg)}">${v && E.ok(v.avg) ? `${sgn(v.avg, 2)} <span class="small">${fmt(v.up, 0)}% up</span>` : "—"}</td>`; }).join("")}</tr>`).join("")}</tbody></table>
+    <p class="small">Average return in the month <b>after</b> each label (the label is only known at month end), and how often that month was up. ${assets.map((a) => esc(rr.assets[a])).join(", ")}. Few months per row means a rough guide, not a rule.</p>`);
+  draws.mhistory = () => {
+    const keys = ["fed", "curve", "risk", "quadrant"], labs = { quadrant: r.quadrant, risk: r.risk.label, curve: r.curve.label, fed: r.fed.label };
+    const uniq = [...new Set(keys.flatMap((k) => labs[k]).filter(Boolean))], code = (l) => (l ? uniq.indexOf(l) : null);
+    // discrete colors: label j fills the band [j, j+1) of the scale
+    const m = uniq.length, cs = uniq.flatMap((l, j) => [[j / m, RCOL[l] || "#7C879A"], [(j + 1) / m, RCOL[l] || "#7C879A"]]);
+    plot("mHist", [{ type: "heatmap", x: r.months.map((m) => m + "-15"), y: keys.map((k) => names[k]), z: keys.map((k) => labs[k].map(code)),
+      text: keys.map((k) => labs[k].map((l) => l || "—")), hovertemplate: "%{x|%b %Y} · %{y}: %{text}<extra></extra>",
+      colorscale: cs, zmin: -0.5, zmax: m - 0.5, showscale: false, xgap: 0, ygap: 3 }],
+      { margin: { t: 4, r: 8, b: 24, l: 130 }, yaxis: { automargin: true } });
+  };
+};
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.(".mtenSeg button, .mwinSeg button, .mstressSeg button, .mgroupSeg button");
+  if (!b) return;
+  const g = b.parentElement.classList;
+  if (g.contains("mtenSeg")) { S.mten = b.dataset.v; store.set("mten", S.mten); }
+  else if (g.contains("mwinSeg")) { S.mwin = +b.dataset.v; store.set("mwin", S.mwin); }
+  else if (g.contains("mstressSeg")) { S.mstress = b.dataset.v; store.set("mstress", S.mstress); }
+  else { S.mgroup = b.dataset.v; store.set("mgroup", S.mgroup); }
+  const ids = g.contains("mtenSeg") || g.contains("mwinSeg") ? ["mdecomp", "mtp"] : g.contains("mstressSeg") ? ["mstress"] : ["mhistory"];
+  for (const id of ids) { PAGE[id](); pendingDraw.add(id); }
+  PR.layout();
+  for (const id of ids) drawPage(id);
+});
+
 // ---------- startup ----------
 async function init() {
   buildSelectors();

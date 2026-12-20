@@ -16,30 +16,38 @@ window.SCENE_CONFIG = {
   chapters: [
     { id: "strategy", label: "Strategy" },
     { id: "forecast", label: "Forecast" },
+    { id: "macro", label: "Macro" },
     { id: "signals", label: "Signals" },
     { id: "appendix", label: "Appendix" },
   ],
   pages: [
     // Strategy: today's bucket, its honest track record, and how it tunes itself
-    { id: "plan",     chapter: "strategy", side: "left",   story: [0.00, 0.06] },
-    { id: "record",   chapter: "strategy", side: "right",  story: [0.06, 0.12] },
-    { id: "tuning",   chapter: "strategy", side: "left",   story: [0.12, 0.18] },
+    { id: "plan", chapter: "strategy", side: "left", story: [0.000, 0.045] },
+    { id: "record", chapter: "strategy", side: "right", story: [0.045, 0.091] },
+    { id: "tuning", chapter: "strategy", side: "left", story: [0.091, 0.136] },
     // Forecast: one ticker's answer, the price chart, then every ticker side by side
-    { id: "intro",    chapter: "forecast", side: "right",  story: [0.18, 0.25] },
-    { id: "question", chapter: "forecast", side: "left",   story: [0.25, 0.31] },
-    { id: "board",    chapter: "forecast", side: "right",  story: [0.31, 0.37] },
+    { id: "intro", chapter: "forecast", side: "right", story: [0.136, 0.182] },
+    { id: "question", chapter: "forecast", side: "left", story: [0.182, 0.227] },
+    { id: "board", chapter: "forecast", side: "right", story: [0.227, 0.273] },
+    // Macro: today's regime (what feeds the model), the yield decomposition, curves, stress, regime history
+    { id: "mregime", chapter: "macro", side: "center", story: [0.273, 0.318] },
+    { id: "mdecomp", chapter: "macro", side: "center", story: [0.318, 0.364] },
+    { id: "mtp", chapter: "macro", side: "center", story: [0.364, 0.409] },
+    { id: "mcurve", chapter: "macro", side: "center", story: [0.409, 0.455] },
+    { id: "mstress", chapter: "macro", side: "center", story: [0.455, 0.500] },
+    { id: "mhistory", chapter: "macro", side: "center", story: [0.500, 0.545] },
     // Signals: what goes in, price vs its own history, which inputs matter, how they're combined, the Lab
-    { id: "unusual",  chapter: "signals",  side: "left",   story: [0.37, 0.44] },
-    { id: "pxrel",    chapter: "signals",  side: "right",  story: [0.44, 0.50] },
-    { id: "links",    chapter: "signals",  side: "left",   story: [0.50, 0.56] },
-    { id: "weights",  chapter: "signals",  side: "right",  story: [0.56, 0.62] },
-    { id: "lab",      chapter: "signals",  side: "left",   story: [0.62, 0.68] },
+    { id: "unusual", chapter: "signals", side: "left", story: [0.545, 0.591] },
+    { id: "pxrel", chapter: "signals", side: "right", story: [0.591, 0.636] },
+    { id: "links", chapter: "signals", side: "left", story: [0.636, 0.682] },
+    { id: "weights", chapter: "signals", side: "right", story: [0.682, 0.727] },
+    { id: "lab", chapter: "signals", side: "left", story: [0.727, 0.773] },
     // Appendix: the plain-English explanation, the track record, the range, the map, the sources
-    { id: "explain",  chapter: "appendix", side: "right",  story: [0.68, 0.75] },
-    { id: "test",     chapter: "appendix", side: "left",   story: [0.75, 0.81] },
-    { id: "range",    chapter: "appendix", side: "right",  story: [0.81, 0.87] },
-    { id: "diagram",  chapter: "appendix", side: "center", story: [0.87, 0.94] },
-    { id: "sources",  chapter: "appendix", side: "left",   story: [0.94, 1.00] },
+    { id: "explain", chapter: "appendix", side: "right", story: [0.773, 0.818] },
+    { id: "test", chapter: "appendix", side: "left", story: [0.818, 0.864] },
+    { id: "range", chapter: "appendix", side: "right", story: [0.864, 0.909] },
+    { id: "diagram", chapter: "appendix", side: "center", story: [0.909, 0.955] },
+    { id: "sources", chapter: "appendix", side: "left", story: [0.955, 1.000] },
   ],
 
   // How much scrolling each page stays pinned for, as a fraction of the screen height.
@@ -73,7 +81,7 @@ window.SCENE_CONFIG = {
   ],
 
   // How far (fraction of screen width) to push the focal point away from the text.
-  burstAt: 0.94,     // story value where "Sources" begins: the core's explosion of light (Burst.js)
+  burstAt: 0.955,     // story value where "Sources" begins: the core's explosion of light (Burst.js)
   focalShift: 0.2,
   // Idle shimmer frame rate when not scrolling (0 = render only while scrolling).
   idleFps: { high: 24, medium: 15, low: 8 },

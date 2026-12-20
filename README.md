@@ -139,6 +139,9 @@ Switch to "All inputs" on the Weights tab to compare: ridge regression then shri
 - `quant/`: data download (FRED, NOAA, Yahoo) and pull log, transforms, statistics, plain-English glossary
 - `quant/anchor.py`: layer 1 of the five-layer model, the required return: (Treasury yield for the horizon + Blume-adjusted 60-month beta vs SPY × Damodaran's implied equity risk premium) × h/12, every ingredient point-in-time. The forecast is the required return plus the economy's push; edge = forecast − required return
 - `quant/lab.py`: scoring for Variable Lab candidates
+- `build_macro.py`: builds `site/macro.json` for the **Macro** tab (run on its own in about 30 seconds, and at the end of `build.py`)
+- `quant/macro.py`: Treasury yield decomposition (each tenor's change split into a short end piece and a term premia piece three ways: straight minus the 2-year, beta to the 2-year, and PCA of daily curve moves, all estimated on the 500 days before each day) and the monthly macro regime (growth x inflation quadrant, risk appetite, yield-curve shape, Fed and liquidity stance), every input point-in-time
+- `quant/macro_panels.py`: the Macro tab's curve snapshot (nominal, real, breakeven curves and spreads) and stress and liquidity series
 - `site/scene/Burst.js`: the explosion of light when the page reaches Sources
 - `scripts/board.js`: builds `site/board.json`, every ticker's forecast, using `site/engine.js` (run in CI after `build.py`)
 - `scripts/strategy.js`: builds `site/strategy.json`: every ticker's walk-forward forecasts for holds of 3–60 months, the long-only bucket in 6 settings, the self-tuning strategy and its benchmarks (run in CI after the leaderboard)

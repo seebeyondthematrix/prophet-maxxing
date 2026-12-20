@@ -297,3 +297,8 @@ def main(refresh: bool = True) -> dict:
 
 if __name__ == "__main__":
     main(refresh="--cached" not in sys.argv)
+    try:  # the Macro tab's data; never fails the main build
+        import build_macro
+        build_macro.main(refresh="--cached" not in sys.argv)
+    except Exception as e:
+        print("FAILED macro build", e, flush=True)

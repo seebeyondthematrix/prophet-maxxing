@@ -392,3 +392,24 @@ details.det{margin-top:8px}details.det summary{cursor:pointer;color:var(--cyan);
 .bridge{font-size:15px;color:var(--ink2);margin:4px 0 6px}
 .bridge b{color:var(--ink)}
 ol.msteps{padding-left:20px;margin:6px 0 10px}ol.msteps li{margin:3px 0}
+
+/* Macro tab */
+.hero-t .hsub{font-size:.45em;font-weight:500;color:var(--ink3);letter-spacing:0}
+.rcards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:10px 0 8px}
+.rcard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(10,16,30,.55);display:flex;flex-direction:column;gap:6px;min-width:0}
+.rcard .l{font-size:12px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
+.rcard p{margin:0!important}
+.rchip{align-self:flex-start;display:inline-block;font-weight:700;font-size:15px;padding:3px 10px;border-radius:8px;color:#fff;background:color-mix(in srgb,var(--c) 26%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 70%,transparent);white-space:nowrap}
+.mtbl .rchip{font-size:13px;padding:1px 8px}
+.rstrip{display:flex;gap:2px;margin-top:auto;padding-top:4px}.rstrip i{flex:1;height:10px;border-radius:2px;background:var(--c)}
+.mleg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px!important;color:var(--ink2);margin:6px 0 0!important}
+.mleg i{display:inline-block;width:16px;height:3px;background:var(--c);vertical-align:middle;margin-right:6px}
+.mleg i.dash{background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 8px)}.mleg i.dot{background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 5px)}
+.mleg b{color:var(--ink)}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mh{font-size:13px!important;color:var(--ink3)!important;text-transform:uppercase;letter-spacing:.06em;margin:4px 0 0!important}
+.mtbl{font-size:14px;margin:6px 0}.mtbl td,.mtbl th{padding:5px 8px;text-align:left;white-space:nowrap}
+.mtbl th{font-size:12px;color:var(--ink3);font-weight:500;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
+.pbar{display:inline-block;position:relative;width:70px;height:6px;border-radius:3px;background:linear-gradient(90deg,rgba(77,163,255,.35),rgba(240,90,90,.35));vertical-align:middle}
+.pbar i{position:absolute;top:-3px;width:3px;height:12px;margin-left:-1px;background:#fff;border-radius:1px}
+@media (max-width:900px){.rcards{grid-template-columns:1fr 1fr}.mgrid{grid-template-columns:1fr}}
